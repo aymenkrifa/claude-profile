@@ -37,7 +37,17 @@ func cmdLs(l paths.Layout, args []string) error {
 
 	active := os.Getenv("CLAUDE_CONFIG_DIR")
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "PROFILE\tCLASS\tACCOUNT\tBROWSER\tNOTES")
+	// GROUPS only once someone uses peer groups, so a machine that never
+	// does keeps the listing it always had.
+	anyGroups := false
+	for _, p := range profiles {
+		anyGroups = anyGroups || len(p.Groups) > 0
+	}
+	groupsHead := ""
+	if anyGroups {
+		groupsHead = "GROUPS\t"
+	}
+	fmt.Fprintln(w, "PROFILE\tCLASS\t"+groupsHead+"ACCOUNT\tBROWSER\tNOTES")
 	for _, p := range profiles {
 		acct := "(not signed in)"
 		if a := p.Account(); a.SignedIn {
@@ -56,7 +66,15 @@ func cmdLs(l paths.Layout, args []string) error {
 		if p.Label != "" {
 			notes = append(notes, p.Label)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Class, acct, browserName(p.Browser()), strings.Join(notes, ", "))
+		groups := ""
+		if anyGroups {
+			groups = strings.Join(p.Groups, ",")
+			if groups == "" {
+				groups = "-"
+			}
+			groups += "\t"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s%s\t%s\t%s\n", p.Name, p.Class, groups, acct, browserName(p.Browser()), strings.Join(notes, ", "))
 	}
 	return w.Flush()
 }

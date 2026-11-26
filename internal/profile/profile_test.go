@@ -3,6 +3,7 @@ package profile
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"claude-profile/internal/paths"
@@ -157,4 +158,44 @@ func names(ps []Profile) []string {
 		out = append(out, p.Name)
 	}
 	return out
+}
+
+// set and add rewrite the marker from the struct, so a group that the struct
+// does not carry would be dropped by the next unrelated edit.
+func TestMarkerKeepsGroups(t *testing.T) {
+	l := layout(t)
+	p := &Profile{Name: "g4", Dir: l.ConfigDir("g4"), Class: "work", Groups: ParseGroups(" uni, work,uni,,Bad Name")}
+	if err := p.WriteMarker(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(l, "g4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.Label = "edited"
+	if err := got.WriteMarker(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(l, "g4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"uni", "work"}; strings.Join(again.Groups, ",") != strings.Join(want, ",") {
+		t.Errorf("groups after an edit = %v, want %v", again.Groups, want)
+	}
+}
+
+func TestMarkerWithoutGroupsUnchanged(t *testing.T) {
+	l := layout(t)
+	p := &Profile{Name: "a", Dir: l.ConfigDir("a"), Class: "personal"}
+	if err := p.WriteMarker(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(p.Dir, MarkerFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "groups=") {
+		t.Errorf("marker gained a groups line with no groups:\n%s", data)
+	}
 }

@@ -123,6 +123,20 @@ func (l Layout) SessionStore(name, accountUUID, orgUUID string) string {
 	return filepath.Join(l.DesktopData(name), "claude-code-sessions", accountUUID, orgUUID)
 }
 
+// PeersManifest records the session links 'claude-profile peers' made, so
+// that it only ever removes its own.
+func (l Layout) PeersManifest() string {
+	return filepath.Join(l.Home, ".local", "state", "claude-profile", "peers.json")
+}
+
+// PeersUnit is the systemd user unit that keeps the links in step.
+func (l Layout) PeersUnit() string {
+	return filepath.Join(l.Home, ".config", "systemd", "user", PeersUnitName)
+}
+
+// PeersUnitName is the unit's name as systemctl takes it.
+const PeersUnitName = "claude-profile-peers.service"
+
 // ProfileGlob matches every candidate profile directory.
 func (l Layout) ProfileGlob() string { return filepath.Join(l.Home, ".claude-*") }
 

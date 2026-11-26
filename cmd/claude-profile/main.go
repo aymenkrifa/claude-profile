@@ -34,6 +34,8 @@ const usageHead = `claude-profile -- manage the Claude Code accounts on this mac
   desktop <name> [args...]    launch that account's Claude Desktop instance
   path <name>                 print its config directory
   doctor [name] [--deep]      report stale references to a profile path
+  peers <command>             peer groups: let sessions in different profiles
+                              find and message each other (peers --help)
   shell-init [shell]          print the line to add to the shell's startup file
   update [--check]            install the latest release over this one
 
@@ -88,6 +90,8 @@ func main() {
 		err = cmdPath(l, args)
 	case "doctor", "check":
 		err = cmdDoctor(l, args)
+	case "peers", "peer":
+		err = cmdPeers(l, args)
 	case "shell-init", "init":
 		err = cmdShellInit(l, args)
 	case "update", "upgrade":

@@ -151,6 +151,7 @@ accounts and asks.
 | `desktop <name> [args...]` | launch that account's Claude Desktop instance |
 | `path <name>` | print its config directory |
 | `doctor [name] [--deep]` | report path references that point at nothing |
+| `peers [ls\|join\|leave\|sync\|clean\|service]` | peer groups: let sessions in different profiles find and message each other |
 | `shell-init [zsh\|bash\|fish]` | print the line to add to that shell's startup file |
 | `update [--check] [--version vX.Y.Z] [--force]` | install the latest release over this one, through the same installer |
 
@@ -251,6 +252,55 @@ it fails closed: if it cannot look — no `/proc`, no `lsof`, an unsupported
 platform — the command refuses rather than proceeding, because "nothing holds
 this profile" and "I could not tell" must not reach the decision looking the
 same. `--force` overrides either.
+
+## peers
+
+Claude Code sessions in one profile find each other with `ListAgents` and talk
+with `SendMessage`. Sessions in different profiles cannot, though nothing
+stops them underneath: every session listens on a socket in one shared
+directory (`$XDG_RUNTIME_DIR/cc-socks`), and a session only *lists* the peers
+it finds in its own `$CLAUDE_CONFIG_DIR/sessions/`.
+
+Peer groups work like Docker networks. Profiles that share a group see each
+other's sessions; a profile can be in several groups; and it is not transitive.
+
+```sh
+claude-profile peers join uni personal quinta      # creates the group
+claude-profile peers join work g3 g4 quinta
+claude-profile peers service install                # keep the links in step
+claude-profile peers                                # groups, live sessions, who sees them
+```
+
+Here personal and quinta see each other, and quinta and g4 see each other, but
+personal and g4 do not. Membership is a `groups=` line in each `profile.env`.
+Nothing is linked until a group exists: class plays no part.
+
+`peers sync` hardlinks each live session's `<pid>.json` and `<pid>.<hash>.key`
+into the `sessions/` of every profile it shares a group with.
+
+- **Why hardlinks:** Claude skips symlinks there, and a copy goes stale. A
+  hardlink follows Claude's in-place rewrites, so busy/idle stays live.
+- **Removing links:** a link is removed as soon as its session ends or the
+  profiles stop sharing a group.
+- **Telling a session's own file from a link:** the process's
+  `CLAUDE_CONFIG_DIR` (read from `/proc` on Linux) decides, plus a manifest at
+  `~/.local/state/claude-profile/peers.json`. The manifest lists every link
+  this tool made, and is the only thing `peers clean` ever deletes.
+- **The service:** `peers sync --watch` (the systemd user service) syncs every
+  second and removes all its links when stopped. On macOS there is no service
+  yet: run `peers sync --watch` yourself.
+
+Caveats:
+- **Groups are not a security boundary.** They decide who is listed where, not
+  who can connect: any process of this user can already reach any session's
+  socket.
+- **Linked sessions can hand each other work.** A session linked into another
+  profile can be asked to do work by that profile's sessions. Think twice
+  before putting a work and a personal profile in one group.
+- **It relies on Claude Code internals.** These are the file names, the lstat
+  check and the in-place rewrite. If an update changes them, sessions stop
+  seeing each other; nothing is corrupted. A file Claude starts replacing
+  atomically is re-linked on the next tick.
 
 ## doctor
 

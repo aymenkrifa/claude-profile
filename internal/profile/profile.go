@@ -30,6 +30,9 @@ type Profile struct {
 	Dir   string // ~/.claude-work
 	Class string // work | personal -- which terminals may reach it
 	Label string // free text, shown in ls and the Desktop entry
+	// Groups are the peer groups this profile belongs to (see 'claude-profile
+	// peers'): two profiles that share one see each other's live sessions.
+	Groups []string
 }
 
 // Account is the identity a profile is currently signed into, read from the
@@ -43,6 +46,41 @@ type Account struct {
 }
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// ValidateGroup holds a peer group name to the same rules as a profile name.
+func ValidateGroup(name string) error {
+	if !nameRE.MatchString(name) {
+		return fmt.Errorf("invalid group name %q: use lowercase letters, digits and dashes", name)
+	}
+	return nil
+}
+
+// ParseGroups reads a comma-separated group list, dropping blanks, invalid
+// names and repeats, and sorts it so the marker is stable however it was typed.
+func ParseGroups(val string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, g := range strings.Split(val, ",") {
+		g = strings.TrimSpace(g)
+		if g == "" || seen[g] || !nameRE.MatchString(g) {
+			continue
+		}
+		seen[g] = true
+		out = append(out, g)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// InGroup reports whether the profile belongs to group g.
+func (p *Profile) InGroup(g string) bool {
+	for _, x := range p.Groups {
+		if x == g {
+			return true
+		}
+	}
+	return false
+}
 
 // ValidateName rejects names that would not survive being pasted into a
 // directory name, a shell function name and a .desktop filename alike.
@@ -117,6 +155,8 @@ func fromDir(l paths.Layout, dir string) (*Profile, error) {
 			}
 		case "label":
 			p.Label = strings.TrimSpace(val)
+		case "groups":
+			p.Groups = ParseGroups(val)
 		}
 	}
 	return p, sc.Err()
@@ -132,6 +172,11 @@ func (p *Profile) WriteMarker() error {
 class=%s
 label=%s
 `, p.Name, p.Class, p.Label)
+	// Only written once there is something to say, so a profile that never
+	// joins a group keeps the marker it always had.
+	if len(p.Groups) > 0 {
+		body += "groups=" + strings.Join(p.Groups, ",") + "\n"
+	}
 	return fsx.WriteAtomic(filepath.Join(p.Dir, MarkerFile), []byte(body))
 }
 
