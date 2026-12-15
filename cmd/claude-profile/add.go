@@ -24,7 +24,7 @@ func cmdAdd(l paths.Layout, args []string) error {
 	label := fs.String("label", "", "free-text note, shown in ls and the Desktop entry")
 	from := fs.String("from", "", "copy settings from an existing profile")
 	noDesktop := fs.Bool("no-desktop", false, "skip the Claude Desktop instance")
-	login := fs.Bool("login", false, "drop straight into the CLI to run /login, signing in through a throwaway Chrome")
+	login := fs.Bool("login", false, "sign in right away, through a throwaway Chrome")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: claude-profile add <name> [flags]")
 		fs.PrintDefaults()
@@ -85,7 +85,7 @@ func cmdAdd(l paths.Layout, args []string) error {
 			name, padding(name), p.Class)
 		fmt.Printf("  claude-profile login %s    # or: sign in through a throwaway Chrome\n", name)
 	} else {
-		fmt.Printf("  claude-profile login %s    # then run /login\n", name)
+		fmt.Printf("  claude-profile login %s    # sign in through a throwaway Chrome\n", name)
 		fmt.Printf("  # for a 'claude-%s' command in every shell: claude-profile shell-init\n", name)
 	}
 	if *login {

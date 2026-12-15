@@ -3,14 +3,15 @@ package main
 // login: sign a profile in through a throwaway Chrome, so the browser you use
 // every day stays signed in to its own account.
 //
-// The CLI opens its sign-in page with whatever $BROWSER names, spawning it
-// with the URL as the only argument and waiting for it to exit. For one run,
-// 'login' points $BROWSER at this binary and sets a marker, so the call comes
-// back here as the opener. The opener makes an empty Chrome profile folder,
-// hands the URL to a detached supervisor and exits at once; the supervisor
-// runs Chrome on that folder and deletes the folder when the window closes.
-// A Chrome on its own --user-data-dir is a separate instance with its own
-// cookies, so nothing crosses over to the everyday browser.
+// Claude Code's standalone 'auth login' opens its sign-in page with whatever
+// $BROWSER names, spawning it with the URL as the only argument and waiting
+// for it to exit. For one run, 'login' points $BROWSER at this binary and sets
+// a marker, so the call comes back here as the opener. The opener makes an
+// empty Chrome profile folder, hands the URL to a detached supervisor and exits
+// at once; the supervisor runs Chrome on that folder and deletes the folder
+// when the window closes. A Chrome on its own --user-data-dir is a separate
+// instance with its own cookies, so nothing crosses over to the everyday
+// browser.
 
 import (
 	"fmt"
@@ -36,8 +37,8 @@ const (
 )
 
 func cmdLogin(l paths.Layout, args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: claude-profile login <name>")
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		return fmt.Errorf("usage: claude-profile login <name> [--email <email>] [--console] [--sso]")
 	}
 	p, err := profile.Load(l, args[0])
 	if err != nil {
@@ -54,10 +55,31 @@ func cmdLogin(l paths.Layout, args []string) error {
 		fmt.Printf("note: %s sets its own browser (%s) in its settings; it may win over the throwaway one\n",
 			p.Name, browserName(b))
 	}
-	fmt.Println("Run /login. The sign-in page opens in a throwaway Chrome window: no accounts,")
-	fmt.Println("no extensions, deleted when you close it. Your everyday Chrome is not touched.")
+	fmt.Println("Starting Claude Code's standalone sign-in flow. The sign-in page opens in a clean,")
+	fmt.Println("temporary Chrome profile with no accounts or extensions. It's deleted when you close it.")
+	fmt.Println("Your everyday Chrome is not touched.")
 	fmt.Println()
-	return execCLIWith(p.Dir, nil, "BROWSER="+self, openerEnv+"="+openerOpen)
+	return execCLIWith(p.Dir, loginArgs(p.Account().Email, args[1:]), "BROWSER="+self, openerEnv+"="+openerOpen)
+}
+
+// loginArgs builds the 'claude auth login' command line. Flags given after the
+// profile name pass through as they are; the profile's saved email is filled in
+// only when they name none, so signing a profile in as another account works.
+func loginArgs(saved string, extra []string) []string {
+	args := append([]string{"auth", "login"}, extra...)
+	if saved != "" && !hasEmailFlag(extra) {
+		args = append(args, "--email", saved)
+	}
+	return args
+}
+
+func hasEmailFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--email" || strings.HasPrefix(a, "--email=") {
+			return true
+		}
+	}
+	return false
 }
 
 // isOpenerCall reports whether this process was started as the throwaway

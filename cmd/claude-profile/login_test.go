@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestLoginArgs(t *testing.T) {
+	tests := []struct {
+		saved string
+		extra []string
+		want  []string
+	}{
+		{"dev@example.com", nil, []string{"auth", "login", "--email", "dev@example.com"}},
+		{"", nil, []string{"auth", "login"}},
+		{"dev@example.com", []string{"--sso"}, []string{"auth", "login", "--sso", "--email", "dev@example.com"}},
+		{"dev@example.com", []string{"--email", "new@example.com"}, []string{"auth", "login", "--email", "new@example.com"}},
+		{"dev@example.com", []string{"--email=new@example.com"}, []string{"auth", "login", "--email=new@example.com"}},
+	}
+	for _, tt := range tests {
+		if got := loginArgs(tt.saved, tt.extra); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("loginArgs(%q, %q) = %q, want %q", tt.saved, tt.extra, got, tt.want)
+		}
+	}
+}
+
 func TestThrowawayArgs(t *testing.T) {
 	got := throwawayArgs("/tmp/x", "https://claude.ai/oauth?a=1", false)
 	want := []string{

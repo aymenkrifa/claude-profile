@@ -29,8 +29,9 @@ const usageHead = `claude-profile -- manage the Claude Code accounts on this mac
                               inside transcripts, logs and job scratch
   rm <name> [--purge]         unregister an account; --purge deletes its data
   run <name> [-- args...]     run the CLI against one account
-  login <name>                run the CLI for /login, with the sign-in page in
-                              a throwaway Chrome (your own Chrome stays signed in)
+  login <name> [flags]        sign in outside a Claude session, using a
+                              throwaway Chrome (your own Chrome stays signed in);
+                              flags (--email, --console, --sso) go to 'auth login'
   desktop <name> [args...]    launch that account's Claude Desktop instance
   path <name>                 print its config directory
   doctor [name] [--deep]      report stale references to a profile path
