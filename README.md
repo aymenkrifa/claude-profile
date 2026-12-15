@@ -147,7 +147,7 @@ accounts and asks.
 | `repath <name> --from <old> [--dry-run] [--force]` | finish a rename: rewrite an old name still written inside history |
 | `rm <name> [--purge] [-y]` | unregister; `--purge` deletes the data |
 | `run <name> [-- args...]` | run the CLI against one account |
-| `login <name> [--email <e>] [--console] [--sso]` | sign in outside a Claude session (`claude auth login`), pre-filling the saved account email unless `--email` names another and opening the sign-in page in a throwaway Chrome: an empty profile folder, deleted when the window closes, so your everyday Chrome stays signed in to its own account |
+| `login <name> [--email <e>] [--console] [--sso]` | sign in without opening a session, in a throwaway Chrome — see [login](#login) |
 | `desktop <name> [args...]` | launch that account's Claude Desktop instance |
 | `path <name>` | print its config directory |
 | `doctor [name] [--deep]` | report path references that point at nothing |
@@ -156,6 +156,25 @@ accounts and asks.
 | `update [--check] [--version vX.Y.Z] [--force]` | install the latest release over this one, through the same installer |
 
 Flags may be typed before or after the positional arguments.
+
+## login
+
+```sh
+claude-profile login work                       # the saved email, pre-filled
+claude-profile login work --email me@other.com  # sign it in as another account
+claude-profile login work --sso                 # or --console for API billing
+```
+
+Signs a profile in without starting a session: it runs `claude auth login`
+for that profile, so there is no `/login` to type. The account email the
+profile was last signed in with is pre-filled on the sign-in page unless
+`--email` names another; the other flags go to `auth login` as they are.
+
+The sign-in page opens in a throwaway Chrome: an empty profile folder,
+deleted when the window closes. Your everyday Chrome stays signed in to its
+own account, so signing a work profile in never logs your personal browser
+out (or the other way round). `add <name> --login` does the same right after
+creating a profile.
 
 ## What a profile owns
 
