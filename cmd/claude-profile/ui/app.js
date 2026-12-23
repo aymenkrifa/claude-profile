@@ -3,7 +3,7 @@
 const POLL_MS = 5000; // rereads the cache on disk; starts nothing
 const HOUR = 3600e3;
 const LIMITS = [
-  { key: "session", name: "Session", length: 5 * HOUR },
+  { key: "session", name: "5-hour Session", length: 5 * HOUR },
   { key: "week", name: "Week", length: 7 * 24 * HOUR },
 ];
 const DEFAULTS = { auto: 5, sort: "room", alert: 0, theme: "auto", hidden: [], blank: false, class: "", days: 7 };
