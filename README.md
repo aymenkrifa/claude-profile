@@ -200,6 +200,11 @@ agents:
 including `used_percent` once a window has reset. `ok` does not mean recent:
 without `--refresh`, check `age_seconds`.
 
+These are added when Claude Code recorded them: `used_percent_precise`,
+`severity` and `started_at` in a window; `other_limits`, such as a weekly one for
+a single model (`scoped`: the other models still work when it runs out);
+`extra_usage`, while paid usage is turned on; and `week_by_product`.
+
 An account that fails to refresh makes the command exit non-zero, but the array
 is still printed in full, so go by each `status`. Messages go to stderr; parse
 stdout alone. The work account with the most session room left:
@@ -239,10 +244,11 @@ Usage marks the account with the most room left, in one class or in all of
 them. The line across each bar marks how much of the window has passed. A limit
 about to run out says when, going by the last hour for the session and the last
 day for the week, or by the window's average until History reaches back that
-far; hover over any limit for details.
+far; hover over any limit for details, including which products used the week.
 
-A week that ends within two days with 30% or more left is pointed out, so it can
-be used first, unless the session has no room to use it.
+Limits beyond those two, such as a weekly one for a single model, and paid extra
+usage get a line under the bars of the accounts that have them. Colors follow
+Claude's own reading of each limit.
 
 History charts past readings over 24 hours, 7 or 30 days. Claude Code keeps
 none, so it holds only what was seen while the dashboard was open or `usage`
@@ -250,9 +256,11 @@ was run. Readings are kept for 90 days in `usage-history.jsonl` in the
 account's own directory, so a rename or a purge includes them.
 
 The page rereads Claude Code's cache every few seconds, which starts nothing.
-*Refresh* does what `usage --refresh` does. Auto-refresh does it when the
-numbers are older than 1, 5 (the default) or 15 minutes, or a limit has reset;
-it waits while the tab is in the background, unless notifications are on.
+*Refresh* does what `usage --refresh` does. Auto-refresh does it for the accounts
+whose numbers are older than 1, 5 (the default) or 15 minutes, or a limit has reset;
+it waits while the tab is in the background, unless notifications are on. An
+account with a limit used up is left alone until one of its limits resets, unless
+extra usage is paying for more; *Refresh* still includes it.
 
 Settings has the auto-refresh interval, the sort order, which accounts to show
 (hidden ones are not refreshed), whether to show those without data, such as

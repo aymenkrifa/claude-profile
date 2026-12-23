@@ -134,6 +134,11 @@ button:disabled { cursor: progress; opacity: .65; }
 .limit .resets { margin-top: 8px; }
 .unknown .meter { background: var(--line); }
 
+.more { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 36px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.more .limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.more .limit > * { white-space: nowrap; }
+.more .meter { width: 90px; height: 6px; margin: 0; }
+
 .plot { position: relative; height: 56px; margin-top: 6px; }
 .plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .plot path { vector-effect: non-scaling-stroke; fill: none; }
@@ -177,6 +182,7 @@ input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 /* Rows share what the window has left under the bar, the filters and the heads. */
 @media (min-width: 861px) {
   .account { height: clamp(92px, calc((100vh - 220px) / var(--rows)), 170px); }
+  .account:has(.more) { height: auto; min-height: clamp(92px, calc((100vh - 220px) / var(--rows)), 170px); }
   .account h2 { font-size: 19px; }
   .meter { height: 12px; margin-top: 10px; border-radius: 6px; }
   .bar { border-radius: 6px; }
@@ -201,6 +207,9 @@ input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
   .monitor .meter { height: clamp(12px, calc(var(--row) * .11), 34px); border-radius: 17px; }
   .monitor .bar { border-radius: 17px; }
   .monitor .limit .resets { margin-top: calc(var(--row) * .06); }
+  .monitor .account:has(.more) { min-height: 0; align-content: center; }
+  .monitor .more { font-size: clamp(13px, calc(var(--row) * .08), 1.3vw); }
+  .monitor .more .meter { width: 8vw; height: .5em; }
   .monitor .pace { width: 3px; }
   .monitor .state::before { width: .55em; height: .55em; margin-right: .35em; }
   .monitor .plot { height: calc(var(--row) * .5); }
@@ -213,7 +222,7 @@ input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
   main { padding: 20px 20px 40px; }
   .account, .heads { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; padding-inline: 18px; }
   .heads span:first-child { display: none; }
-  .who, .empty, .failed { grid-column: 1 / -1; }
+  .who, .empty, .failed, .more { grid-column: 1 / -1; }
 }
 @media (max-width: 520px) {
   .account { grid-template-columns: minmax(0, 1fr); }

@@ -99,3 +99,25 @@ func TestPace(t *testing.T) {
 		}
 	}
 }
+
+// The whole numbers are rounded up, so a precise one must never be compared
+// with a whole one from before precise ones were recorded.
+func TestPacePrecise(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	reset := now.Add(2 * time.Hour)
+	doc := fmt.Sprintf(`{"cachedUsageUtilization":{"fetchedAtMs":%d,"utilization":{
+		"five_hour":{"utilization":47,"utilization_precise":46.2,"resets_at":%q}}}}`, now.UnixMilli(), reset.Format(time.RFC3339))
+	for past, want := range map[string]float64{`"s":46`: 1, `"s":46,"sp":45.7`: 0.5} {
+		p := &Profile{Dir: t.TempDir()}
+		line := fmt.Sprintf(`{"t":%d,%s,"sr":%d,"w":null}`+"\n", now.Add(-time.Hour).Unix(), past, reset.Unix())
+		for name, body := range map[string]string{".claude.json": doc, HistoryFile: line} {
+			if err := os.WriteFile(filepath.Join(p.Dir, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := p.Pace()
+		if err != nil || got.Session == nil || *got.Session < want-.01 || *got.Session > want+.01 {
+			t.Errorf("%s: pace = %v (%v), want %v", past, got.Session, err, want)
+		}
+	}
+}

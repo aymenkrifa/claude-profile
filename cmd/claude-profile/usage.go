@@ -68,6 +68,7 @@ func cmdUsage(l paths.Layout, args []string) error {
 
 	now := time.Now()
 	missing, failed := false, 0
+	var others []string // limits only some accounts have, so not a column
 	for _, err := range errs {
 		if err != nil {
 			failed++
@@ -88,6 +89,9 @@ func cmdUsage(l paths.Layout, args []string) error {
 		if u := p.Usage(); u != nil {
 			session, week = windowText(u.Session, now), windowText(u.Week, now)
 			asOf = ageText(now.Sub(u.FetchedAt))
+			for _, l := range u.Others {
+				others = append(others, fmt.Sprintf("%s: %s %s", p.Name, l.Name, windowText(&l.Window, now)))
+			}
 		} else {
 			missing = true
 		}
@@ -98,6 +102,9 @@ func cmdUsage(l paths.Layout, args []string) error {
 	}
 	if err := w.Flush(); err != nil {
 		return err
+	}
+	if len(others) > 0 {
+		fmt.Printf("\nother limits\n  %s\n", strings.Join(others, "\n  "))
 	}
 	for i, err := range errs {
 		if err != nil {
@@ -129,12 +136,34 @@ type usageJSON struct {
 	AgeSeconds *int64      `json:"age_seconds"`
 	Session    *windowJSON `json:"session"`
 	Week       *windowJSON `json:"week"`
+	// Left out unless the account has them.
+	Others []limitJSON     `json:"other_limits,omitempty"`
+	Extra  *extraJSON      `json:"extra_usage,omitempty"`
+	Shares []profile.Share `json:"week_by_product,omitempty"`
+}
+
+type limitJSON struct {
+	Name   string `json:"name"`
+	Group  string `json:"group,omitempty"`
+	Scoped bool   `json:"scoped"` // for one model or surface; the others still work
+	windowJSON
+}
+
+type extraJSON struct {
+	Used         float64  `json:"used"`
+	Cap          *float64 `json:"monthly_limit"` // null when there is none
+	Currency     string   `json:"currency"`
+	LimitReached bool     `json:"limit_reached"`
 }
 
 type windowJSON struct {
 	UsedPercent *float64   `json:"used_percent"` // null once the window has reset
 	ResetsAt    *time.Time `json:"resets_at"`
 	ResetsIn    *int64     `json:"resets_in_seconds"` // null once it has reset
+	// Left out when Claude Code recorded none, or the window has reset.
+	Precise  *float64   `json:"used_percent_precise,omitempty"`
+	Severity string     `json:"severity,omitempty"`
+	StartsAt *time.Time `json:"started_at,omitempty"`
 }
 
 func writeUsageJSON(w io.Writer, profiles []profile.Profile, errs []error, now time.Time) error {
@@ -153,6 +182,15 @@ func usageRows(profiles []profile.Profile, errs []error, now time.Time) []usageJ
 			at, age := u.FetchedAt.UTC().Truncate(time.Second), max(0, int64(now.Sub(u.FetchedAt).Seconds()))
 			row.FetchedAt, row.AgeSeconds = &at, &age
 			row.Session, row.Week = toWindowJSON(u.Session, now), toWindowJSON(u.Week, now)
+			for _, l := range u.Others {
+				row.Others = append(row.Others, limitJSON{l.Name, l.Group, l.Scoped, *toWindowJSON(&l.Window, now)})
+			}
+			if x := u.Extra; x != nil {
+				row.Extra = &extraJSON{x.Used, x.Cap, x.Currency, x.LimitReached}
+			}
+			if row.Week != nil && row.Week.UsedPercent != nil {
+				row.Shares = u.Shares
+			}
 		} else {
 			row.Status = "no_data"
 		}
@@ -170,14 +208,19 @@ func toWindowJSON(w *profile.Window, now time.Time) *windowJSON {
 	}
 	pct := w.Percent
 	if w.ResetsAt.IsZero() {
-		return &windowJSON{UsedPercent: &pct}
+		return &windowJSON{UsedPercent: &pct, Precise: w.Precise, Severity: w.Severity}
 	}
 	at := w.ResetsAt.UTC().Truncate(time.Second)
 	if !now.Before(w.ResetsAt) {
 		return &windowJSON{ResetsAt: &at}
 	}
 	in := int64(w.ResetsAt.Sub(now).Seconds())
-	return &windowJSON{UsedPercent: &pct, ResetsAt: &at, ResetsIn: &in}
+	out := &windowJSON{UsedPercent: &pct, ResetsAt: &at, ResetsIn: &in, Precise: w.Precise, Severity: w.Severity}
+	if !w.StartsAt.IsZero() {
+		start := w.StartsAt.UTC().Truncate(time.Second)
+		out.StartsAt = &start
+	}
+	return out
 }
 
 // recordAll adds what is cached now to each account's history. A history that

@@ -29,22 +29,25 @@ type Reading struct {
 	SessionReset int64    `json:"sr,omitempty"`
 	Week         *float64 `json:"w"`
 	WeekReset    int64    `json:"wr,omitempty"`
+	// To a decimal; absent from readings made before this was recorded.
+	SessionPrecise *float64 `json:"sp,omitempty"`
+	WeekPrecise    *float64 `json:"wp,omitempty"`
 }
 
 func (u *Usage) reading() Reading {
 	r := Reading{At: u.FetchedAt.Unix(), Account: u.Account}
-	conv := func(w *Window) (*float64, int64) {
+	conv := func(w *Window) (*float64, *float64, int64) {
 		if w == nil {
-			return nil, 0
+			return nil, nil, 0
 		}
 		pct := w.Percent
 		if w.ResetsAt.IsZero() {
-			return &pct, 0
+			return &pct, w.Precise, 0
 		}
-		return &pct, w.ResetsAt.Unix()
+		return &pct, w.Precise, w.ResetsAt.Unix()
 	}
-	r.Session, r.SessionReset = conv(u.Session)
-	r.Week, r.WeekReset = conv(u.Week)
+	r.Session, r.SessionPrecise, r.SessionReset = conv(u.Session)
+	r.Week, r.WeekPrecise, r.WeekReset = conv(u.Week)
 	return r
 }
 
@@ -54,6 +57,7 @@ func (r Reading) sameNumbers(o Reading) bool {
 	eq := func(a, b *float64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 	near := func(a, b int64) bool { return a-b < 60 && b-a < 60 }
 	return r.Account == o.Account && eq(r.Session, o.Session) && eq(r.Week, o.Week) &&
+		eq(r.SessionPrecise, o.SessionPrecise) && eq(r.WeekPrecise, o.WeekPrecise) &&
 		near(r.SessionReset, o.SessionReset) && near(r.WeekReset, o.WeekReset)
 }
 
@@ -142,8 +146,8 @@ func (p *Profile) Pace() (Pace, error) {
 		return out, err
 	}
 	cur := u.reading()
-	since := func(back int64, pick func(Reading) (*float64, int64)) *float64 {
-		now, reset := pick(cur)
+	since := func(back int64, pick func(Reading) (whole, precise *float64, reset int64)) *float64 {
+		now, nowPrecise, reset := pick(cur)
 		if now == nil {
 			return nil
 		}
@@ -152,17 +156,21 @@ func (p *Profile) Pace() (Pace, error) {
 			if age < back {
 				continue
 			}
-			then, r := pick(past[i])
+			then, thenPrecise, r := pick(past[i])
 			if age > 2*back || then == nil || r-reset >= 60 || reset-r >= 60 {
 				return nil
+			}
+			// The whole numbers are rounded up, so one of each would not compare.
+			if nowPrecise != nil && thenPrecise != nil {
+				now, then = nowPrecise, thenPrecise
 			}
 			rate := max(0, *now-*then) / (float64(age) / hour)
 			return &rate
 		}
 		return nil
 	}
-	out.Session = since(hour, func(r Reading) (*float64, int64) { return r.Session, r.SessionReset })
-	out.Week = since(day, func(r Reading) (*float64, int64) { return r.Week, r.WeekReset })
+	out.Session = since(hour, func(r Reading) (*float64, *float64, int64) { return r.Session, r.SessionPrecise, r.SessionReset })
+	out.Week = since(day, func(r Reading) (*float64, *float64, int64) { return r.Week, r.WeekPrecise, r.WeekReset })
 	return out, nil
 }
 

@@ -79,28 +79,34 @@ const inView = () => {
 };
 // Accounts without data stay out of view but are still refreshed, so one shows
 // up by itself once it is signed in.
-const hasData = (a) => Boolean(a.session || a.week);
+const hasData = (a) => Boolean(a.session || a.week || a.other_limits);
 
 // ---- numbers -------------------------------------------------------------
 
 const used = (a, key) => a[key]?.used_percent ?? null;
+// The number shown is rounded up, so 100 can still have a little left.
+const exact = (w) => w?.used_percent_precise ?? w?.used_percent ?? null;
+const full = (w) => exact(w) >= 100;
+const leftOf = (w) => (w?.resets_in_seconds != null ? new Date(w.resets_at) - Date.now() : null);
+
+// Every limit that stops the account when it runs out. One for a single model
+// does not: the others still work.
+const blocking = (a) => [a.session, a.week, ...(a.other_limits ?? []).filter((l) => !l.scoped)].filter(Boolean);
+// Paid usage takes over at 100%, until its own cap.
+const paying = (a) => Boolean(a.extra_usage && !a.extra_usage.limit_reached);
 
 // What an account can still take is set by whichever limit is closest. Null
 // when either is unknown: guessing would recommend a signed-out account.
 function room(a) {
-  const known = LIMITS.map((l) => used(a, l.key));
+  if (!a.session || !a.week) return null;
+  const known = blocking(a).map(exact);
   return known.includes(null) ? null : Math.max(0, 100 - Math.max(...known));
 }
 
-// What is left of a week about to end, if that is a lot and there is session
-// left to spend it with. Not a forecast: idle days say nothing about today.
-function toUse(a) {
-  const percent = used(a, "week"), left = timeLeft(a, "week");
-  if (percent === null || left === null || left <= 0 || left > 48 * HOUR) return null;
-  return percent <= 70 && (used(a, "session") ?? 0) < 90 ? 100 - percent : null;
-}
-
-function severity(percent) {
+// The server grades each limit; the numbers are for when it did not.
+function severity(percent, graded) {
+  const known = { normal: "", warning: "warning", critical: "critical" };
+  if (graded in known) return known[graded];
   if (percent >= 90) return "critical";
   if (percent >= 75) return "warning";
   return "";
@@ -125,9 +131,7 @@ function clock(date) {
 const ageMs = (a) => Date.now() - new Date(a.fetched_at);
 const ago = (ms) => (ms < 60e3 ? "just now" : `${duration(ms)} ago`);
 
-function timeLeft(a, key) {
-  return a[key]?.resets_in_seconds != null ? new Date(a[key].resets_at) - Date.now() : null;
-}
+const timeLeft = (a, key) => leftOf(a[key]);
 
 // When the limit runs out at the recent pace, in percent per hour, or at the
 // window's average when the history is too short to have one. Null when it
@@ -149,7 +153,7 @@ function sorted(list) {
     reset: (a, b) => resetTime(a) - resetTime(b),
   }[settings.sort] ?? (() => 0);
   // Accounts with nothing to show go last, whatever the order.
-  const blank = (a) => (a.session || a.week ? 0 : 1);
+  const blank = (a) => (hasData(a) ? 0 : 1);
   return [...list].sort((a, b) => blank(a) - blank(b) || by(a, b) || a.profile.localeCompare(b.profile));
 }
 
@@ -172,7 +176,7 @@ function draw() {
   }
   const picked = pick(list);
   box.style.setProperty("--rows", Math.max(1, list.length));
-  box.style.setProperty("--live", Math.max(1, list.filter((a) => a.session || a.week).length));
+  box.style.setProperty("--live", Math.max(1, list.filter(hasData).length));
   list.forEach((a, i) => {
     if (!rows.has(a.profile)) rows.set(a.profile, el("article", "account"));
     const row = rows.get(a.profile);
@@ -180,7 +184,7 @@ function draw() {
     drawAccount(row, a, picked?.profile === a.profile ? picked.badge : "");
   });
   $("card").hidden = !list.length;
-  $("heads").hidden = !list.some((a) => a.session || a.week);
+  $("heads").hidden = !list.some(hasData);
   drawNotice(list);
 }
 
@@ -235,12 +239,13 @@ function drawAccount(row, a, badge) {
   who.children[1].hidden = !badge;
   setText(who.children[2], a.fetched_at && ageMs(a) > 20 * 60e3 ? `Updated ${ago(ageMs(a))}` : "");
 
-  const has = Boolean(a.session || a.week);
+  const has = hasData(a);
   for (const limit of LIMITS) {
     if (has && view === "history") drawPast(part(row, limit.key, () => makePast(limit)), a, limit);
     else if (has) drawLimit(part(row, limit.key, () => makeLimit(limit)), a, limit);
     else row.querySelector(`[data-part="${limit.key}"]`)?.remove();
   }
+  drawMore(row, a);
 
   const failed = a.status === "refresh_failed";
   row.querySelector(`[data-part="${has ? "empty" : "failed"}"]`)?.remove();
@@ -256,6 +261,58 @@ function drawAccount(row, a, badge) {
     note.textContent = has ? "Refresh failed" : "Probably signed out";
   } else {
     note.textContent = "No numbers yet";
+  }
+}
+
+// What only some accounts have, on a line of its own: limits beyond the two
+// columns, and paid usage.
+function drawMore(row, a) {
+  const items = view === "history" ? [] : (a.other_limits ?? []).map((l) => {
+    const percent = l.used_percent, left = leftOf(l);
+    const group = { session: "session", weekly: "week" }[l.group];
+    return {
+      name: group ? `${l.name}, ${group}` : l.name,
+      level: percent === null ? "unknown" : severity(percent, l.severity),
+      percent,
+      text: percent === null ? "Has reset" : `${Math.round(percent)}%`,
+      note: left === null ? "" : `Resets in ${duration(left)}`,
+    };
+  });
+  const paid = a.extra_usage;
+  if (view !== "history" && paid) {
+    items.push({
+      name: "Extra usage",
+      level: paid.limit_reached ? "critical" : "",
+      percent: paid.monthly_limit ? (100 * paid.used) / paid.monthly_limit : null,
+      text: paid.monthly_limit === null ? `${money(paid.used, paid.currency)} spent` : `${money(paid.used, paid.currency)} of ${money(paid.monthly_limit, paid.currency)}`,
+      note: paid.limit_reached ? "Limit reached" : "",
+    });
+  }
+  if (!items.length) { row.querySelector('[data-part="more"]')?.remove(); return; }
+  const box = part(row, "more", () => el("div", "more"));
+  const state = JSON.stringify(items);
+  if (box.dataset.state === state) return;
+  box.dataset.state = state;
+  box.replaceChildren(...items.map((i) => {
+    const n = el("div", `limit ${i.level}`);
+    n.append(el("span", "", i.name));
+    if (i.percent !== null) {
+      const meter = el("div", "meter"), bar = el("div", "bar");
+      bar.style.width = `${Math.min(100, i.percent)}%`;
+      meter.append(bar);
+      n.append(meter);
+    }
+    n.append(el("b", "", i.text));
+    if (i.note) n.append(el("span", "muted", i.note));
+    return n;
+  }));
+}
+
+function money(amount, currency) {
+  try {
+    return amount.toLocaleString([], { style: "currency", currency });
+  } catch {
+    return amount.toFixed(2); // no currency, or one the browser does not know
   }
 }
 
@@ -276,16 +333,16 @@ function drawLimit(n, a, limit) {
   const data = a[limit.key];
   const percent = used(a, limit.key);
   const left = timeLeft(a, limit.key);
-  const level = percent === null ? "unknown" : severity(percent);
+  const level = percent === null ? "unknown" : severity(percent, data.severity);
+  const length = data?.started_at ? new Date(data.resets_at) - new Date(data.started_at) : limit.length;
   n.className = `limit ${level}`;
 
   // One remark at most: the forecast if it is close, else the level.
-  const out = runsOutIn(percent, left, limit.length, paces[a.profile]?.[limit.key]);
-  const soon = out !== null && out < limit.length / 5;
+  const out = runsOutIn(exact(data), left, length, paces[a.profile]?.[limit.key]);
+  const soon = out !== null && out < length / 5;
   const state = n.querySelector(".state");
-  const spare = limit.key === "week" ? toUse(a) : null;
-  state.hidden = !soon && spare === null && level !== "warning" && level !== "critical";
-  setText(state, percent >= 100 ? "Used up" : soon ? `Out in ~${duration(out)}` : level === "critical" ? "Nearly out" : spare !== null ? `${Math.round(spare)}% left to use` : "Low");
+  state.hidden = !soon && level !== "warning" && level !== "critical";
+  setText(state, full(data) ? (paying(a) ? "On extra usage" : "Used up") : soon ? `Out in ~${duration(out)}` : level === "critical" ? "Nearly out" : "Low");
   const value = percent === null ? "–" : `${Math.round(percent)}`;
   if (n.dataset.value !== value) {
     n.dataset.value = value;
@@ -304,13 +361,15 @@ function drawLimit(n, a, limit) {
   n.querySelector(".bar").style.width = `${Math.min(100, percent ?? 0)}%`;
 
   const pace = n.querySelector(".pace");
-  const passed = left === null ? null : Math.min(100, Math.max(0, 100 * (1 - left / limit.length)));
+  const passed = left === null ? null : Math.min(100, Math.max(0, 100 * (1 - left / length)));
   pace.hidden = passed === null || percent === null;
   if (!pace.hidden) pace.style.left = `${passed}%`;
   const text = pace.hidden ? resets : [
     `${Math.round(percent)}% used, ${Math.round(passed)}% of the time passed`,
     out === null ? "" : `At this pace, runs out in ${duration(out)}`,
     `Resets ${clock(new Date(data.resets_at))}`,
+    limit.key === "week" && a.week_by_product?.length > 1
+      ? `Used by ${a.week_by_product.map((s) => `${s.name} ${Math.round(s.percent)}%`).join(", ")}` : "",
   ].filter(Boolean).join("\n");
   n.title = text;
   meter.setAttribute("aria-valuetext", text);
@@ -323,7 +382,7 @@ function pick(list) {
   const best = known.reduce((x, y) => (room(y) > room(x) ? y : x));
   if (room(best) > 0) return { profile: best.profile, badge: "Most room" };
   // Usable again once every limit it has used up resets.
-  const wait = (a) => Math.max(...LIMITS.map((l) => (used(a, l.key) >= 100 ? timeLeft(a, l.key) ?? Infinity : 0)));
+  const wait = (a) => Math.max(...blocking(a).map((w) => (full(w) ? leftOf(w) ?? Infinity : 0)));
   const first = known.reduce((x, y) => (wait(y) < wait(x) ? y : x));
   return { profile: first.profile, badge: "Back first" };
 }
@@ -340,7 +399,7 @@ function drawNotice(list) {
 // ---- history -------------------------------------------------------------
 
 const SVG = "http://www.w3.org/2000/svg";
-const FIELDS = { session: ["s", "sr"], week: ["w", "wr"] };
+const FIELDS = { session: ["s", "sr", "sp"], week: ["w", "wr", "wp"] };
 
 function svg(tag, attributes) {
   const node = document.createElementNS(SVG, tag);
@@ -377,10 +436,10 @@ function makePast(limit) {
 // One line per window. Between the last reading of one and the first of the
 // next nothing is known, so nothing is drawn.
 function drawPast(n, a, limit) {
-  const [value, reset] = FIELDS[limit.key];
+  const [value, reset, precise] = FIELDS[limit.key];
   const span = settings.days * 24 * HOUR, start = Date.now() - span;
   n.points = (past[a.profile] ?? []).filter((r) => r[value] != null)
-    .map((r) => ({ at: r.t * 1000, x: (r.t * 1000 - start) / span, y: Math.min(100, r[value]), reset: r[reset] ?? 0 }))
+    .map((r) => ({ at: r.t * 1000, x: (r.t * 1000 - start) / span, y: Math.min(100, r[precise] ?? r[value]), shown: Math.min(100, r[value]), reset: r[reset] ?? 0 }))
     .filter((p) => p.x >= 0 && p.x <= 1);
   const windows = [];
   for (const p of n.points) {
@@ -397,7 +456,7 @@ function drawPast(n, a, limit) {
       svg("path", { class: "line", d: `M${xy.join("L")}` }));
   }
   plot.replaceChildren(...lines);
-  const peak = n.points.length ? `Peak ${Math.round(Math.max(...n.points.map((p) => p.y)))}%` : "No readings yet";
+  const peak = n.points.length ? `Peak ${Math.round(Math.max(...n.points.map((p) => p.shown)))}%` : "No readings yet";
   setText(n.querySelector(".resets"), peak);
   plot.setAttribute("aria-label", `${a.profile} ${limit.name.toLowerCase()} limit, last ${settings.days} days. ${peak}`);
 }
@@ -414,7 +473,7 @@ function showReading(n, x) {
   dot.style.top = `${100 - p.y}%`;
   const when = new Date(p.at);
   const day = when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-  tip.textContent = `${Math.round(p.y)}%  ${day}, ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
+  tip.textContent = `${Math.round(p.shown)}%  ${day}, ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
   const box = n.querySelector(".plot").getBoundingClientRect();
   const left = box.left + p.x * box.width;
   tip.style.top = `${box.top - 8}px`;
@@ -509,10 +568,11 @@ let primed = false; // what was already over when the page opened is not news
 function checkAlerts() {
   if (!settings.alert) { over.clear(); primed = false; return; }
   for (const a of shown()) {
-    for (const limit of LIMITS) {
+    const others = (a.other_limits ?? []).map((l) => ({ key: `${l.group}/${l.name}`, name: l.name, data: l }));
+    for (const limit of [...LIMITS.map((l) => ({ ...l, data: a[l.key] })), ...others]) {
       const id = `${a.profile}/${limit.key}`;
-      const percent = used(a, limit.key);
-      const data = a[limit.key];
+      const data = limit.data;
+      const percent = data?.used_percent ?? null;
       if (percent !== null && percent >= settings.alert) {
         if (!over.has(id) && primed) notify(id, `${a.profile}: ${Math.round(percent)}% of ${limit.name.toLowerCase()} used`);
         over.add(id);
@@ -579,8 +639,8 @@ async function poll() {
   try { await load("/api/usage"); } catch (e) { problem(e.message); }
 }
 
-async function refresh() {
-  const names = shown().map((a) => a.profile);
+async function refresh(list) {
+  const names = list.map((a) => a.profile);
   if (refreshing || !names.length) return;
   refreshing = true;
   lastAuto = Date.now();
@@ -598,12 +658,20 @@ async function refresh() {
   }
 }
 
+const hasReset = (a) => [a.session, a.week, ...(a.other_limits ?? [])].some((w) => w?.resets_at && w.used_percent === null);
+
+// Used up until a known time: asking again before then would say the same,
+// unless paid usage goes on.
+const usedUp = (a) => !paying(a) && !hasReset(a) && blocking(a).some((w) => full(w) && leftOf(w) !== null);
+
 // Out of date for the chosen interval, or showing a window that has since
 // reset. Failed accounts do not count, or a signed-out one would keep this true.
-function outdated() {
-  return shown().some((a) => a.status !== "refresh_failed" &&
-    (!a.fetched_at || ageMs(a) >= settings.auto * 60e3 || LIMITS.some((l) => a[l.key]?.resets_at && used(a, l.key) === null)));
-}
+const stale = (a, ms) => !a.fetched_at || ageMs(a) >= ms || hasReset(a);
+const outdated = (a) => a.status !== "refresh_failed" && stale(a, settings.auto * 60e3);
+
+// What to ask about once one is out of date: also those that nearly are, so
+// they stay together, and failed ones, which may have been signed in since.
+const due = (a) => a.status === "refresh_failed" || stale(a, settings.auto * 60e3 * 0.8);
 
 async function tick() {
   await poll();
@@ -612,7 +680,8 @@ async function tick() {
   if (document.hidden && !settings.alert) return;
   // Measured against the clock: a background tab's timers are held back.
   const since = Date.now() - lastAuto;
-  if (since >= 60e3 && outdated()) refresh();
+  const open = shown().filter((a) => !usedUp(a));
+  if (since >= 60e3 && open.some(outdated)) refresh(open.filter(due));
 }
 
 // ---- controls ------------------------------------------------------------
@@ -688,7 +757,7 @@ tabs.forEach((tab, i) => {
 });
 $("alert").value = String(settings.alert);
 $("alert").addEventListener("change", (e) => setAlert(Number(e.target.value)));
-$("refresh").addEventListener("click", refresh);
+$("refresh").addEventListener("click", () => refresh(shown()));
 for (const b of $("views").children) b.addEventListener("click", () => setView(b.dataset.view));
 for (const b of $("ranges").children) b.addEventListener("click", () => { settings.days = Number(b.dataset.days); saveSettings(); setView("history"); });
 drawView();
