@@ -17,6 +17,7 @@ type Window struct {
 // window is one the account does not have.
 type Usage struct {
 	FetchedAt time.Time
+	Account   string  // its UUID, when Claude Code recorded one
 	Session   *Window // the five-hour window
 	Week      *Window // seven days, all models
 }
@@ -64,6 +65,7 @@ func (p *Profile) Usage() *Usage {
 	}
 	u := &Usage{
 		FetchedAt: time.UnixMilli(int64(c.FetchedAtMs)),
+		Account:   c.AccountUUID,
 		Session:   conv(c.Utilization.FiveHour),
 		Week:      conv(c.Utilization.SevenDay),
 	}

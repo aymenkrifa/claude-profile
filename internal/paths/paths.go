@@ -123,10 +123,15 @@ func (l Layout) SessionStore(name, accountUUID, orgUUID string) string {
 	return filepath.Join(l.DesktopData(name), "claude-code-sessions", accountUUID, orgUUID)
 }
 
+// StateDir holds what this tool remembers that belongs to no one account.
+func (l Layout) StateDir() string {
+	return filepath.Join(l.Home, ".local", "state", "claude-profile")
+}
+
 // PeersManifest records the session links 'claude-profile peers' made, so
 // that it only ever removes its own.
 func (l Layout) PeersManifest() string {
-	return filepath.Join(l.Home, ".local", "state", "claude-profile", "peers.json")
+	return filepath.Join(l.StateDir(), "peers.json")
 }
 
 // PeersUnit is the systemd user unit that keeps the links in step.

@@ -142,7 +142,8 @@ accounts and asks.
 |---|---|
 | `ls [-q]` | accounts, their class, who each is signed in as, and which browser each opens URLs with |
 | `usage [name...] [--refresh] [--json]` | how much of each account's session and weekly limits is used — see [usage](#usage) |
-| `ui [--port N] [--no-open]` | open the dashboard in your browser — see [ui](#ui) |
+| `ui [--monitor] [--browser CMD] [--no-open] [--foreground] [--port N]` | open the dashboard in your browser, or a full-screen monitor — see [ui](#ui) |
+| `ui stop` | stop the dashboard early |
 | `add <name> [--class work\|personal] [--label ...] [--from <profile>] [--no-desktop] [--login]` | create, or adopt an existing directory |
 | `set <name> [--class ...] [--label ...] [--desktop=false]` | change metadata; regenerates the Desktop entry |
 | `rename <old> <new> [--dry-run] [--rewrite-history] [--force]` | rename everywhere |
@@ -215,26 +216,49 @@ show `never` until this is adapted.
 ## ui
 
 ```sh
-claude-profile ui             # http://127.0.0.1:4747, until Ctrl-C
+claude-profile ui                      # http://127.0.0.1:4747, in your default browser
+claude-profile ui --browser chromium   # or in this one
+claude-profile ui --monitor            # full screen, for a spare display
+claude-profile ui stop
 ```
 
 A dashboard for these accounts. The Usage page is the one built so far;
 Accounts, Peers and Health are listed as coming.
 
-Usage names the account with the most room left, in one class or in all of
-them. The line across each bar marks how
-much of the window has passed. A limit about to run out says when, assuming the
-rest of the window goes like the part so far; hover over any limit for details.
+It runs in the background, gives the prompt back and stops a minute after its
+last page closes; running `ui` again reopens it. `--foreground` keeps it in the
+terminal until Ctrl-C.
+
+The monitor shows the accounts and nothing else, sized for the screen, and keeps
+the display awake. `--monitor` opens it as a bare Chromium or Chrome window with
+a browser profile of its own; without one of those it opens in the default
+browser, where F fills the screen. The button beside *Refresh* does the same
+from the page, and Esc leaves it.
+
+Usage marks the account with the most room left, in one class or in all of
+them. The line across each bar marks how much of the window has passed. A limit
+about to run out says when, going by the last hour for the session and the last
+day for the week, or by the window's average until History reaches back that
+far; hover over any limit for details.
+
+A week that ends within two days with 30% or more left is pointed out, so it can
+be used first, unless the session has no room to use it.
+
+History charts past readings over 24 hours, 7 or 30 days. Claude Code keeps
+none, so it holds only what was seen while the dashboard was open or `usage`
+was run. Readings are kept for 90 days in `usage-history.jsonl` in the
+account's own directory, so a rename or a purge includes them.
 
 The page rereads Claude Code's cache every few seconds, which starts nothing.
-*Refresh now* does what `usage --refresh` does. Auto-refresh does it when the
+*Refresh* does what `usage --refresh` does. Auto-refresh does it when the
 numbers are older than 1, 5 (the default) or 15 minutes, or a limit has reset;
 it waits while the tab is in the background, unless notifications are on.
 
-Settings has the auto-refresh interval, the sort order, the theme, which
-accounts to show (hidden ones are not refreshed) and a notification when a
-limit passes 75, 80 or 90%. The browser keeps them per address, so another
-`--port` starts from the defaults.
+Settings has the auto-refresh interval, the sort order, which accounts to show
+(hidden ones are not refreshed), whether to show those without data, such as
+signed-out ones (off by default), and a notification when a limit passes 75, 80
+or 90%. They are kept in
+`~/.local/state/claude-profile/ui.json`, so every browser has the same ones.
 
 It listens on loopback only, refuses requests that arrive under any other host
 name, and will not start a refresh for another website. Any user logged in to

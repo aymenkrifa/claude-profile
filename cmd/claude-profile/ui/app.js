@@ -6,12 +6,15 @@ const LIMITS = [
   { key: "session", name: "Session", length: 5 * HOUR },
   { key: "week", name: "Week", length: 7 * 24 * HOUR },
 ];
-const DEFAULTS = { auto: 5, sort: "room", alert: 0, theme: "auto", hidden: [], class: "" };
+const DEFAULTS = { auto: 5, sort: "room", alert: 0, theme: "auto", hidden: [], blank: false, class: "", days: 7 };
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
 let accounts = [];
+let paces = {}; // profile -> percent per hour lately
 let refreshing = false;
+let view = location.pathname === "/usage/history" ? "history" : "now";
+let past = {}; // profile -> readings, for the History view
 let lastAuto = 0; // when a refresh last started; 0 lets opening the page start one
 
 function loadSettings() {
@@ -22,10 +25,41 @@ function loadSettings() {
   }
 }
 
-function saveSettings() {
+// The server keeps the settings, so every browser has the same ones. The copy
+// in this one only spares the page a flash of the wrong theme on opening.
+let saves = 0; // bumped on every change, so an answer from before it is ignored
+let saving = 0;
+
+function changedSettings() {
   // Only what was changed, so a better default still reaches everyone else.
-  const changed = Object.entries(settings).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(DEFAULTS[k]));
-  try { localStorage.setItem("settings", JSON.stringify(Object.fromEntries(changed))); } catch { /* private window */ }
+  return Object.fromEntries(Object.entries(settings).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(DEFAULTS[k])));
+}
+
+async function saveSettings() {
+  saves++;
+  saving++;
+  const body = JSON.stringify(changedSettings());
+  try { localStorage.setItem("settings", body); } catch { /* private window */ }
+  try {
+    await fetch("/api/settings", { method: "PUT", headers: { "X-Claude-Profile": "1" }, body });
+  } catch { /* the next poll reports a stopped dashboard */ }
+  saving--;
+}
+
+// Takes on what the server has. It has nothing the first time, when this
+// browser may still hold settings from before the server kept them.
+function adoptSettings(stored) {
+  if (!stored) {
+    if (Object.keys(changedSettings()).length) saveSettings();
+    return;
+  }
+  if (JSON.stringify(stored) === JSON.stringify(changedSettings())) return;
+  Object.assign(settings, structuredClone(DEFAULTS), stored);
+  try { localStorage.setItem("settings", JSON.stringify(stored)); } catch { /* private window */ }
+  for (const id of ["auto", "sort", "alert"]) $(id).value = String(settings[id]);
+  $("blank").checked = settings.blank;
+  applyTheme();
+  drawView();
 }
 
 function el(tag, className, text) {
@@ -41,8 +75,11 @@ const shown = () => accounts.filter((a) => !settings.hidden.includes(a.profile))
 const classes = () => [...new Set(shown().map((a) => a.class))].sort();
 const inView = () => {
   const only = classes().includes(settings.class) ? settings.class : "";
-  return shown().filter((a) => !only || a.class === only);
+  return shown().filter((a) => (!only || a.class === only) && (settings.blank || hasData(a)));
 };
+// Accounts without data stay out of view but are still refreshed, so one shows
+// up by itself once it is signed in.
+const hasData = (a) => Boolean(a.session || a.week);
 
 // ---- numbers -------------------------------------------------------------
 
@@ -53,6 +90,14 @@ const used = (a, key) => a[key]?.used_percent ?? null;
 function room(a) {
   const known = LIMITS.map((l) => used(a, l.key));
   return known.includes(null) ? null : Math.max(0, 100 - Math.max(...known));
+}
+
+// What is left of a week about to end, if that is a lot and there is session
+// left to spend it with. Not a forecast: idle days say nothing about today.
+function toUse(a) {
+  const percent = used(a, "week"), left = timeLeft(a, "week");
+  if (percent === null || left === null || left <= 0 || left > 48 * HOUR) return null;
+  return percent <= 70 && (used(a, "session") ?? 0) < 90 ? 100 - percent : null;
 }
 
 function severity(percent) {
@@ -84,12 +129,16 @@ function timeLeft(a, key) {
   return a[key]?.resets_in_seconds != null ? new Date(a[key].resets_at) - Date.now() : null;
 }
 
-// When the limit runs out if the rest of the window goes like the part so far.
-// Null when it lasts or nearly does, or too little has passed to say.
-function runsOutIn(percent, left, length) {
+// When the limit runs out at the recent pace, in percent per hour, or at the
+// window's average when the history is too short to have one. Null when it
+// lasts or nearly does, or too little has passed to say.
+function runsOutIn(percent, left, length, recent) {
+  if (percent === null || left === null || percent <= 0 || percent >= 100) return null;
   const passed = length - left;
-  if (percent === null || left === null || percent <= 0 || percent >= 100 || passed < length / 10) return null;
-  const ms = (100 - percent) * (passed / percent);
+  if (recent == null && passed < length / 10) return null;
+  const pace = recent ?? percent / (passed / HOUR);
+  if (pace <= 0) return null;
+  const ms = ((100 - percent) / pace) * HOUR;
   return ms < left * 0.8 ? ms : null;
 }
 
@@ -121,15 +170,18 @@ function draw() {
   for (const [name, row] of rows) {
     if (!list.some((a) => a.profile === name)) { row.remove(); rows.delete(name); }
   }
+  const picked = pick(list);
+  box.style.setProperty("--rows", Math.max(1, list.length));
+  box.style.setProperty("--live", Math.max(1, list.filter((a) => a.session || a.week).length));
   list.forEach((a, i) => {
     if (!rows.has(a.profile)) rows.set(a.profile, el("article", "account"));
     const row = rows.get(a.profile);
     if (box.children[i] !== row) box.insertBefore(row, box.children[i] ?? null);
-    drawAccount(row, a);
+    drawAccount(row, a, picked?.profile === a.profile ? picked.badge : "");
   });
   $("card").hidden = !list.length;
   $("heads").hidden = !list.some((a) => a.session || a.week);
-  drawHeadline(list);
+  drawNotice(list);
 }
 
 function drawClasses() {
@@ -151,7 +203,10 @@ function drawClasses() {
 
 function drawUpdated() {
   const ages = shown().filter((a) => a.fetched_at).map(ageMs);
-  setText($("updated"), ages.length ? `Updated ${ago(Math.min(...ages))}` : "");
+  const text = ages.length ? `Updated ${ago(Math.min(...ages))}` : "";
+  setText($("updated"), text);
+  setText($("foot-updated"), text);
+  setText($("foot-clock"), new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
 }
 
 function part(row, name, make) {
@@ -168,19 +223,22 @@ function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-function drawAccount(row, a) {
+function drawAccount(row, a, badge) {
   const who = part(row, "who", () => {
     const n = el("div", "who");
-    n.append(el("h2"), el("p"));
+    n.append(el("h2"), el("span", "badge"), el("p"));
     return n;
   });
   setText(who.children[0], a.profile);
   // The header says how fresh the page is; a row speaks up only when it lags.
-  setText(who.children[1], a.fetched_at && ageMs(a) > 20 * 60e3 ? `Updated ${ago(ageMs(a))}` : "");
+  setText(who.children[1], badge);
+  who.children[1].hidden = !badge;
+  setText(who.children[2], a.fetched_at && ageMs(a) > 20 * 60e3 ? `Updated ${ago(ageMs(a))}` : "");
 
   const has = Boolean(a.session || a.week);
   for (const limit of LIMITS) {
-    if (has) drawLimit(part(row, limit.key, () => makeLimit(limit)), a, limit);
+    if (has && view === "history") drawPast(part(row, limit.key, () => makePast(limit)), a, limit);
+    else if (has) drawLimit(part(row, limit.key, () => makeLimit(limit)), a, limit);
     else row.querySelector(`[data-part="${limit.key}"]`)?.remove();
   }
 
@@ -204,13 +262,13 @@ function drawAccount(row, a) {
 function makeLimit(limit) {
   const n = el("div", "limit");
   const top = el("div", "limit-top");
-  top.append(el("h3", "", limit.name), el("span", "resets"), el("span", "state"), el("span", "value"));
+  top.append(el("h3", "", limit.name), el("span", "state"), el("span", "value"));
   const meter = el("div", "meter");
   meter.setAttribute("role", "meter");
   meter.setAttribute("aria-valuemin", "0");
   meter.setAttribute("aria-valuemax", "100");
   meter.append(el("div", "bar"), el("div", "pace"));
-  n.append(top, meter);
+  n.append(top, meter, el("div", "resets"));
   return n;
 }
 
@@ -222,11 +280,12 @@ function drawLimit(n, a, limit) {
   n.className = `limit ${level}`;
 
   // One remark at most: the forecast if it is close, else the level.
-  const out = runsOutIn(percent, left, limit.length);
+  const out = runsOutIn(percent, left, limit.length, paces[a.profile]?.[limit.key]);
   const soon = out !== null && out < limit.length / 5;
   const state = n.querySelector(".state");
-  state.hidden = !soon && level !== "warning" && level !== "critical";
-  setText(state, percent >= 100 ? "Used up" : soon ? `Out in ~${duration(out)}` : level === "critical" ? "Nearly out" : "Low");
+  const spare = limit.key === "week" ? toUse(a) : null;
+  state.hidden = !soon && spare === null && level !== "warning" && level !== "critical";
+  setText(state, percent >= 100 ? "Used up" : soon ? `Out in ~${duration(out)}` : level === "critical" ? "Nearly out" : spare !== null ? `${Math.round(spare)}% left to use` : "Low");
   const value = percent === null ? "–" : `${Math.round(percent)}`;
   if (n.dataset.value !== value) {
     n.dataset.value = value;
@@ -257,28 +316,190 @@ function drawLimit(n, a, limit) {
   meter.setAttribute("aria-valuetext", text);
 }
 
-function drawHeadline(list) {
-  const known = list.filter((a) => room(a) !== null).sort((a, b) => room(b) - room(a));
-  let head = "Usage", sub = "";
-  if (!accounts.length) sub = "No accounts yet. Add one with claude-profile add <name>.";
-  else if (!shown().length) sub = "Every account is hidden. Choose which to show in Settings.";
-  else if (!known.length) sub = "No current numbers. Refresh to fetch them.";
-  else if (room(known[0]) === 0) {
-    head = "Every account is at a limit";
-    // An account is usable again once every limit it has used up resets.
-    const free = known.map((a) => ({ a, ms: Math.max(...LIMITS.map((l) => used(a, l.key) >= 100 ? timeLeft(a, l.key) ?? Infinity : 0)) }))
-      .sort((x, y) => x.ms - y.ms)[0];
-    if (Number.isFinite(free.ms)) sub = `${free.a.profile} frees up first, in ${duration(free.ms)}`;
-  } else {
-    const best = known[0];
-    head = known.length === 1 ? `${best.profile} has room` : `${best.profile} has the most room`;
-    if (room(best) < 10) head = `${best.profile} has the most room, but not much`;
-  }
-  setText($("headline"), head);
-  setText($("subline"), sub);
-  $("subline").hidden = !sub;
-  document.title = head === "Usage" ? "Usage · claude-profile" : `${head} · claude-profile`;
+// The account to use now, or the first to come back when every one is used up.
+function pick(list) {
+  const known = list.filter((a) => room(a) !== null);
+  if (known.length < 2) return null;
+  const best = known.reduce((x, y) => (room(y) > room(x) ? y : x));
+  if (room(best) > 0) return { profile: best.profile, badge: "Most room" };
+  // Usable again once every limit it has used up resets.
+  const wait = (a) => Math.max(...LIMITS.map((l) => (used(a, l.key) >= 100 ? timeLeft(a, l.key) ?? Infinity : 0)));
+  const first = known.reduce((x, y) => (wait(y) < wait(x) ? y : x));
+  return { profile: first.profile, badge: "Back first" };
 }
+
+function drawNotice(list) {
+  let text = "";
+  if (!accounts.length) text = "No accounts yet. Add one with claude-profile add <name>.";
+  else if (!shown().length) text = "Every account is hidden. Choose which to show in Settings.";
+  else if (!list.length) text = "No data for these accounts yet.";
+  $("notice").hidden = !text;
+  setText($("notice"), text);
+}
+
+// ---- history -------------------------------------------------------------
+
+const SVG = "http://www.w3.org/2000/svg";
+const FIELDS = { session: ["s", "sr"], week: ["w", "wr"] };
+
+function svg(tag, attributes) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  return node;
+}
+
+function makePast(limit) {
+  const n = el("div", "past");
+  const top = el("div", "limit-top");
+  top.append(el("h3", "", limit.name), el("span", "resets"));
+  const plot = svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none", role: "img", tabindex: "0" });
+  const frame = el("div", "plot");
+  frame.append(plot, el("div", "cursor"), el("div", "dot"));
+  frame.lastChild.hidden = frame.children[1].hidden = true;
+  n.append(top, frame);
+  const at = (x) => showReading(n, x);
+  frame.addEventListener("pointermove", (e) => {
+    const box = frame.getBoundingClientRect();
+    at((e.clientX - box.left) / box.width);
+  });
+  frame.addEventListener("pointerleave", () => at(null));
+  plot.addEventListener("blur", () => at(null));
+  plot.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step || !n.points?.length) return;
+    e.preventDefault();
+    const i = Math.min(n.points.length - 1, Math.max(0, (n.index ?? n.points.length) + step));
+    at(n.points[i].x);
+  });
+  return n;
+}
+
+// One line per window. Between the last reading of one and the first of the
+// next nothing is known, so nothing is drawn.
+function drawPast(n, a, limit) {
+  const [value, reset] = FIELDS[limit.key];
+  const span = settings.days * 24 * HOUR, start = Date.now() - span;
+  n.points = (past[a.profile] ?? []).filter((r) => r[value] != null)
+    .map((r) => ({ at: r.t * 1000, x: (r.t * 1000 - start) / span, y: Math.min(100, r[value]), reset: r[reset] ?? 0 }))
+    .filter((p) => p.x >= 0 && p.x <= 1);
+  const windows = [];
+  for (const p of n.points) {
+    const last = windows.at(-1)?.at(-1);
+    if (last && Math.abs(last.reset - p.reset) < 300) windows.at(-1).push(p);
+    else windows.push([p]);
+  }
+  const plot = n.querySelector("svg");
+  const lines = [50, 100].map((y) => svg("path", { class: "grid", d: `M0 ${100 - y}H1000` }));
+  for (const w of windows) {
+    const xy = w.map((p) => `${(p.x * 1000).toFixed(1)} ${(100 - p.y).toFixed(1)}`);
+    if (w.length === 1) xy.push(xy[0]); // a round cap makes it a dot
+    lines.push(svg("path", { class: "area", d: `M${(w[0].x * 1000).toFixed(1)} 100L${xy.join("L")}V100Z` }),
+      svg("path", { class: "line", d: `M${xy.join("L")}` }));
+  }
+  plot.replaceChildren(...lines);
+  const peak = n.points.length ? `Peak ${Math.round(Math.max(...n.points.map((p) => p.y)))}%` : "No readings yet";
+  setText(n.querySelector(".resets"), peak);
+  plot.setAttribute("aria-label", `${a.profile} ${limit.name.toLowerCase()} limit, last ${settings.days} days. ${peak}`);
+}
+
+function showReading(n, x) {
+  const [cursor, dot] = [n.querySelector(".cursor"), n.querySelector(".dot")];
+  const tip = $("tip");
+  const none = x === null || !n.points?.length;
+  cursor.hidden = dot.hidden = tip.hidden = none;
+  if (none) { n.index = undefined; return; }
+  n.index = n.points.reduce((best, p, i) => (Math.abs(p.x - x) < Math.abs(n.points[best].x - x) ? i : best), 0);
+  const p = n.points[n.index];
+  cursor.style.left = dot.style.left = `${p.x * 100}%`;
+  dot.style.top = `${100 - p.y}%`;
+  const when = new Date(p.at);
+  const day = when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  tip.textContent = `${Math.round(p.y)}%  ${day}, ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
+  const box = n.querySelector(".plot").getBoundingClientRect();
+  const left = box.left + p.x * box.width;
+  tip.style.top = `${box.top - 8}px`;
+  tip.style.left = `${Math.min(innerWidth - tip.offsetWidth / 2 - 8, Math.max(tip.offsetWidth / 2 + 8, left))}px`;
+}
+
+async function loadPast() {
+  const response = await fetch(`/api/usage/history?days=${settings.days}`);
+  if (!response.ok) throw new Error((await response.text()).trim());
+  past = await response.json();
+}
+
+function drawView() {
+  for (const b of $("views").children) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  for (const b of $("ranges").children) b.setAttribute("aria-pressed", String(Number(b.dataset.days) === settings.days));
+  $("ranges").hidden = view !== "history";
+}
+
+async function setView(next) {
+  if (next !== view) {
+    for (const row of rows.values()) row.remove(); // the two views share no parts
+    rows.clear();
+    $("tip").hidden = true;
+  }
+  view = next;
+  if (!monitoring) history.replaceState(null, "", viewPath());
+  drawView();
+  if (view === "history") {
+    try { await loadPast(); } catch (e) { problem(e.message); }
+  }
+  draw();
+}
+
+const viewPath = () => (view === "history" ? "/usage/history" : "/usage");
+
+// ---- monitor -------------------------------------------------------------
+
+// The accounts and nothing else, sized to be read from across a room. Its
+// address opens it directly, but only a click or a key may fill the screen.
+let monitoring = false;
+let awake = null;
+let idleTimer;
+
+function setMonitor(on) {
+  monitoring = on;
+  document.documentElement.classList.toggle("monitor", on);
+  history.replaceState(null, "", on ? "/monitor" : viewPath());
+  $("tip").hidden = true;
+  if (!on && document.fullscreenElement) document.exitFullscreen();
+  keepAwake();
+  showPointer();
+}
+
+function fillScreen() {
+  document.documentElement.requestFullscreen?.().catch(() => { /* refused: the page still fills its window */ });
+}
+
+// Browsers let go of this whenever the page is hidden.
+async function keepAwake() {
+  if (monitoring && !document.hidden) {
+    try { awake ??= await navigator.wakeLock.request("screen"); } catch { return; }
+    awake.addEventListener("release", () => { awake = null; });
+    if (!monitoring) awake.release();
+  } else {
+    awake?.release();
+  }
+}
+
+function showPointer() {
+  document.documentElement.classList.remove("still");
+  clearTimeout(idleTimer);
+  if (monitoring) idleTimer = setTimeout(() => document.documentElement.classList.add("still"), 2500);
+}
+
+$("enter-monitor").addEventListener("click", () => { setMonitor(true); fillScreen(); });
+$("exit-monitor").addEventListener("click", () => setMonitor(false));
+document.addEventListener("pointermove", showPointer);
+document.addEventListener("visibilitychange", keepAwake);
+// Esc leaves full screen without the page seeing the key.
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && monitoring) setMonitor(false); });
+document.addEventListener("keydown", (e) => {
+  if (!monitoring || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "Escape") setMonitor(false);
+  else if (e.key === "f" || e.key === "F") fillScreen();
+});
 
 // ---- notifications -------------------------------------------------------
 
@@ -334,16 +555,20 @@ function problem(text) {
 }
 
 async function load(url, options) {
+  const before = saves;
   let response;
   try {
     response = await fetch(url, options);
   } catch {
-    throw new Error("Dashboard stopped. Restart it: claude-profile ui");
+    throw new Error("Dashboard stopped");
   }
   if (!response.ok) throw new Error((await response.text()).trim());
   const doc = await response.json();
   accounts = doc.accounts;
+  paces = doc.pace;
+  if (!saving && saves === before) adoptSettings(doc.settings);
   $("brand").title = doc.version;
+  if (view === "history") await loadPast();
   problem(null);
   draw();
   checkAlerts();
@@ -351,7 +576,7 @@ async function load(url, options) {
 
 async function poll() {
   if (refreshing) return;
-  try { await load("api/usage"); } catch (e) { problem(e.message); }
+  try { await load("/api/usage"); } catch (e) { problem(e.message); }
 }
 
 async function refresh() {
@@ -360,16 +585,16 @@ async function refresh() {
   refreshing = true;
   lastAuto = Date.now();
   $("refresh").disabled = true;
-  $("refresh").textContent = "Refreshing…";
+  $("refresh").classList.add("busy");
   try {
     const query = new URLSearchParams(names.map((n) => ["profile", n]));
-    await load(`api/usage/refresh?${query}`, { method: "POST", headers: { "X-Claude-Profile": "1" } });
+    await load(`/api/usage/refresh?${query}`, { method: "POST", headers: { "X-Claude-Profile": "1" } });
   } catch (e) {
     problem(e.message);
   } finally {
     refreshing = false;
     $("refresh").disabled = false;
-    $("refresh").textContent = "Refresh";
+    $("refresh").classList.remove("busy");
   }
 }
 
@@ -392,9 +617,20 @@ async function tick() {
 
 // ---- controls ------------------------------------------------------------
 
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+
+// Choosing what the system already uses goes back to following it.
+function switchTheme() {
+  const dark = settings.theme === "auto" ? systemDark.matches : settings.theme === "dark";
+  settings.theme = !dark === systemDark.matches ? "auto" : dark ? "light" : "dark";
+  saveSettings();
+  applyTheme();
+}
+
 function applyTheme() {
   if (settings.theme === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = settings.theme;
+  $("theme-choice").value = settings.theme;
 }
 
 function drawVisible() {
@@ -426,15 +662,43 @@ function bind(id, onChange, parse = String) {
 applyTheme();
 bind("auto", tick, Number);
 bind("sort", draw);
-bind("theme", applyTheme);
+$("blank").checked = settings.blank;
+$("blank").addEventListener("change", (e) => { settings.blank = e.target.checked; saveSettings(); draw(); });
+$("theme").addEventListener("click", switchTheme);
+$("theme-choice").addEventListener("change", (e) => { settings.theme = e.target.value; saveSettings(); applyTheme(); });
+
+const tabs = [...$("tabs").children];
+function openTab(tab) {
+  for (const t of tabs) {
+    t.setAttribute("aria-selected", String(t === tab));
+    t.tabIndex = t === tab ? 0 : -1;
+    $(t.getAttribute("aria-controls")).hidden = t !== tab;
+  }
+}
+tabs.forEach((tab, i) => {
+  tab.addEventListener("click", () => openTab(tab));
+  tab.addEventListener("keydown", (e) => {
+    const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = tabs[(i + step + tabs.length) % tabs.length];
+    openTab(next);
+    next.focus();
+  });
+});
 $("alert").value = String(settings.alert);
 $("alert").addEventListener("change", (e) => setAlert(Number(e.target.value)));
 $("refresh").addEventListener("click", refresh);
-$("open-settings").addEventListener("click", () => { drawVisible(); $("settings").showModal(); });
+for (const b of $("views").children) b.addEventListener("click", () => setView(b.dataset.view));
+for (const b of $("ranges").children) b.addEventListener("click", () => { settings.days = Number(b.dataset.days); saveSettings(); setView("history"); });
+drawView();
+$("open-settings").addEventListener("click", () => { drawVisible(); openTab(tabs[0]); $("settings").showModal(); });
 
 // A click on the backdrop lands on the dialog itself.
 $("settings").addEventListener("click", (e) => { if (e.target === $("settings")) $("settings").close(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
+if (location.pathname === "/monitor") setMonitor(true);
+new EventSource("/api/events"); // tells the server a page is open
 tick();
 setInterval(tick, POLL_MS);

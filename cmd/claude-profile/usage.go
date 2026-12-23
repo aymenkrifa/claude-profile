@@ -64,6 +64,7 @@ func cmdUsage(l paths.Layout, args []string) error {
 		}
 		errs = refreshAll(bin, profiles)
 	}
+	recordAll(profiles)
 
 	now := time.Now()
 	missing, failed := false, 0
@@ -177,6 +178,14 @@ func toWindowJSON(w *profile.Window, now time.Time) *windowJSON {
 	}
 	in := int64(w.ResetsAt.Sub(now).Seconds())
 	return &windowJSON{UsedPercent: &pct, ResetsAt: &at, ResetsIn: &in}
+}
+
+// recordAll adds what is cached now to each account's history. A history that
+// cannot be written is no reason to withhold the numbers themselves.
+func recordAll(profiles []profile.Profile) {
+	for i := range profiles {
+		_ = profiles[i].RecordUsage()
+	}
 }
 
 // refreshAll refreshes every profile at once; errs[i] belongs to profiles[i].
