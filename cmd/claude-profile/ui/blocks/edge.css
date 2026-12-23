@@ -1,0 +1,7 @@
+/* Filled, bright edge */
+.limit {
+  --track: 7%;
+  --level: 22%;
+  --edge: 8px; /* the level drawn again, at full strength, along the bottom */
+}
+&.monitor .limit { --edge: 1.2vh; }

@@ -93,51 +93,53 @@ button:disabled { cursor: progress; opacity: .65; }
 
 .problem { margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--critical); border-radius: 6px; background: var(--surface); }
 
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
-.account, .heads {
-  display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px 36px;
-  padding: 16px 24px 18px;
-}
-.heads { padding-block: 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-.account { align-items: center; }
-.account + .account { border-top: 1px solid var(--line); }
-.account h2 { font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
-.badge { display: inline-block; margin-top: 3px; padding: 1px 9px; border-radius: 10px; background: var(--button); color: #fff; font-size: 12px; font-weight: 600; }
-.who p { color: var(--muted); font-size: 13px; }
+/* An account is one box: its name, then its limits. */
+.account { display: grid; grid-template-columns: max(120px, 10%) minmax(0, 1fr) minmax(0, 1fr); gap: 3px; padding: 7px 0; }
+.who { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 5px; padding: 8px 12px 8px 20px; border-radius: 12px 0 0 12px; background: var(--surface); }
+.who h2 { font-size: 17px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.badge { padding: 1px 9px; border-radius: 1em; background: var(--button); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.age { color: var(--muted); font-size: 12px; }
 
-.limit-top { display: flex; align-items: baseline; gap: 8px; }
-/* The column headers say it, until the columns stack. */
-.limit h3, .past h3 { display: none; font-size: 13px; font-weight: 600; }
-.state { font-size: 13px; font-weight: 550; }
-.state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--fill); }
-.critical .state::before { border-radius: 0; transform: rotate(45deg); }
-.value { margin-left: auto; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.value small { font-size: 13px; font-weight: 400; color: var(--muted); }
-.meter {
-  --fill: var(--accent);
-  position: relative;
-  height: 8px;
-  margin-top: 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--fill) 22%, var(--surface));
-}
-.limit { --fill: var(--accent); }
-.limit.warning { --fill: var(--warning); }
-.limit.critical { --fill: var(--critical); }
-.limit .meter { --fill: inherit; }
-.bar { height: 100%; width: 0; border-radius: 4px; background: var(--fill); transition: width .4s ease-out; }
-.pace { width: 2px; background: var(--ink); }
-.pace { position: absolute; top: -3px; bottom: -3px; margin-left: -1px; box-shadow: 0 0 0 1px var(--surface); }
-.resets { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.limit .resets { margin-top: 8px; }
-.unknown .meter { background: var(--line); }
+/* A limit is a block that fills up, with its text on top. How it looks is up
+   to the styles in blocks/, which set these and can restyle the rest. */
+.limit { --track: 10%; --level: 40%; --edge: 0px; }
+.limit, .mini { --fill: var(--accent); }
+.limit.warning, .mini.warning { --fill: var(--warning); }
+.limit.critical, .mini.critical { --fill: var(--critical); }
+/* Its text is sized by the block: cqh and cqw are hundredths of it. */
+.limit { container-type: size; position: relative; display: flex; align-items: center; gap: 16px; min-height: 84px; padding: 8px 24px calc(8px + var(--edge)); }
+.limit > * { position: relative; }
+.limit h3, .past h3 { font-size: 14px; font-weight: 600; }
+.limit h3 { font-size: inherit; }
+.limit .meter { position: absolute; inset: 0; overflow: hidden; background: color-mix(in srgb, var(--fill) var(--track), var(--surface)); }
+.limit .meter::before { content: ""; position: absolute; inset: auto 0 0; height: var(--edge); background: color-mix(in srgb, var(--fill) 20%, transparent); }
+.limit .bar { position: relative; height: 100%; background: color-mix(in srgb, var(--fill) var(--level), var(--surface)); border-bottom: var(--edge) solid var(--fill); }
+.limit.unknown .meter { background: var(--surface); }
+.bar { width: 0; transition: width .4s ease-out; }
+/* How much of the window has passed: on the edge, clear of the text. */
+.pace { position: absolute; bottom: 0; width: 4px; height: max(10px, 9cqh, calc(var(--edge) + 5px)); margin-left: -2px; border-radius: 3px 3px 0 0; background: var(--ink); }
+.value { font-size: max(26px, min(50cqh, 13cqw)); font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.value small { font-size: .5em; font-weight: 400; opacity: .7; }
+.critical .value, .state { color: color-mix(in srgb, var(--fill) 45%, var(--ink)); }
+.about { margin-left: auto; text-align: right; font-size: max(13px, min(12.5cqh, 2.7cqw)); font-variant-numeric: tabular-nums; }
+/* A warning is the largest thing here; without one there is only the line. */
+.state { font-size: max(17px, min(21cqh, 4.4cqw)); font-weight: 650; line-height: 1.2; }
+.line > * { display: inline-block; white-space: nowrap; }
+.line:has(.resets:not(:empty)) h3::after { content: "\a0·\a0"; font-weight: 400; }
+.resets { color: color-mix(in srgb, var(--ink) 78%, transparent); }
 
-.more { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 36px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.more .limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
-.more .limit > * { white-space: nowrap; }
-.more .meter { width: 90px; height: 6px; margin: 0; }
+/* The last piece closes the box. */
+[data-part="week"] .meter, .past[data-part="week"], .empty { border-radius: 0 12px 12px 0; }
+
+.past { padding: 9px 20px 12px; background: var(--surface); }
+.past-top { display: flex; align-items: baseline; gap: 10px; font-size: 13px; }
+.past-top h3 { font-size: inherit; font-weight: 400; }
+
+.more { grid-column: 2 / -1; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 36px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mini { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.mini > * { white-space: nowrap; }
+.mini .meter { width: 90px; height: 6px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--fill) 22%, var(--surface)); }
+.mini .bar { height: 100%; background: var(--fill); }
 
 .plot { position: relative; height: 56px; margin-top: 6px; }
 .plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -150,6 +152,7 @@ button:disabled { cursor: progress; opacity: .65; }
 .tip { position: fixed; transform: translate(-50%, -100%); padding: 4px 9px; border-radius: 6px; background: var(--ink); color: var(--surface); font-size: 13px; font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; }
 
 .empty, .failed { grid-column: 2 / -1; color: var(--muted); }
+.empty { padding: 14px 20px; background: var(--surface); }
 .failed { font-size: 13px; }
 #foot, #exit-monitor { display: none; }
 .monitor .topbar, .monitor header { display: none; }
@@ -179,40 +182,31 @@ legend { float: left; width: 100%; margin-bottom: 6px; padding: 0; font-weight: 
 .check.apart { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 
-/* Rows share what the window has left under the bar, the filters and the heads. */
+/* Rows share what the window has left under the bar and the filters. */
 @media (min-width: 861px) {
-  .account { height: clamp(92px, calc((100vh - 220px) / var(--rows)), 170px); }
-  .account:has(.more) { height: auto; min-height: clamp(92px, calc((100vh - 220px) / var(--rows)), 170px); }
-  .account h2 { font-size: 19px; }
-  .meter { height: 12px; margin-top: 10px; border-radius: 6px; }
-  .bar { border-radius: 6px; }
-  .value { font-size: 26px; }
-  .limit .resets, .limit .state { font-size: 14px; }
-  .plot { height: clamp(40px, calc((100vh - 220px) / var(--rows) - 62px), 108px); }
+  .account { --height: clamp(106px, calc((100vh - 180px) / var(--rows)), 240px); height: var(--height); grid-template-rows: minmax(0, 1fr); }
+  .account:has(.more) { height: auto; min-height: var(--height); grid-template-rows: minmax(84px, 1fr) auto; }
+  .account:has(.empty) { height: auto; grid-template-rows: none; }
+  .who h2 { font-size: clamp(16px, min(calc(var(--height) * .13), 1.45vw), 28px); }
+  .plot { height: calc(var(--height) - 62px); }
 }
 
 /* The monitor fills the screen; only rows with numbers take a share of it. */
 @media (min-width: 861px) {
   .monitor main { display: flex; flex-direction: column; gap: 1.6vh; height: 100vh; padding: 2.4vh 2vw 1.8vh; }
-  .monitor .card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-  .monitor #accounts { flex: 1; display: flex; flex-direction: column; min-height: 0; --row: calc(82vh / var(--live)); }
-  .monitor .account { flex: 1; height: auto; min-height: 0; }
+  .monitor #accounts { flex: 1; display: flex; flex-direction: column; min-height: 0; --row: calc(88vh / var(--live)); }
+  .monitor .account { flex: 1; height: auto; min-height: 0; padding: .8vh 0; }
   .monitor .account:has(.empty) { flex: none; padding-block: 1.4vh; }
-  .monitor .account, .monitor .heads { grid-template-columns: 15vw minmax(0, 1fr) minmax(0, 1fr); column-gap: 3vw; padding-inline: 2vw; }
-  .monitor .heads { padding-block: 1.2vh; font-size: clamp(14px, 2vh, 24px); }
-  .monitor .account h2 { font-size: clamp(20px, calc(var(--row) * .18), 3.4vw); }
-  .monitor .value { font-size: clamp(26px, calc(var(--row) * .27), 5vw); line-height: 1.1; }
-  .monitor .value small { font-size: .5em; }
-  .monitor .limit .resets, .monitor .limit .state, .monitor .badge, .monitor .past .resets, .monitor .empty { font-size: clamp(14px, calc(var(--row) * .1), 1.5vw); }
-  .monitor .meter { height: clamp(12px, calc(var(--row) * .11), 34px); border-radius: 17px; }
-  .monitor .bar { border-radius: 17px; }
-  .monitor .limit .resets { margin-top: calc(var(--row) * .06); }
-  .monitor .account:has(.more) { min-height: 0; align-content: center; }
+  .monitor .account:has(.more) { grid-template-rows: minmax(0, 1fr) auto; }
+  .monitor .who { padding-left: 1.3vw; }
+  .monitor .who h2 { font-size: clamp(16px, min(calc(var(--row) * .13), 1.6vw), 60px); }
+  .monitor .badge, .monitor .age { font-size: clamp(12px, .85vw, 24px); }
+  .monitor .limit { min-height: 0; padding-inline: 2vw; }
+  .monitor .past-top, .monitor .empty { font-size: clamp(13px, calc(var(--row) * .09), 1.4vw); }
   .monitor .more { font-size: clamp(13px, calc(var(--row) * .08), 1.3vw); }
-  .monitor .more .meter { width: 8vw; height: .5em; }
-  .monitor .pace { width: 3px; }
-  .monitor .state::before { width: .55em; height: .55em; margin-right: .35em; }
-  .monitor .plot { height: calc(var(--row) * .5); }
+  .monitor .mini .meter { width: 8vw; height: .5em; }
+  .monitor .pace { width: 5px; }
+  .monitor .plot { height: calc(var(--row) * .55); }
 }
 
 @media (max-width: 860px) {
@@ -220,20 +214,20 @@ input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
   .monitor #foot { margin-top: 14px; }
   nav span { display: none; }
   main { padding: 20px 20px 40px; }
-  .account, .heads { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; padding-inline: 18px; }
-  .heads span:first-child { display: none; }
-  .who, .empty, .failed, .more { grid-column: 1 / -1; }
+  .account { grid-template-columns: minmax(0, 1fr); }
+  .who { flex-flow: row wrap; justify-content: flex-start; align-items: center; gap: 2px 10px; padding: 8px 16px; border-radius: 12px 12px 0 0; }
+  [data-part="week"] .meter, .past[data-part="week"], .empty { border-radius: 0 0 12px 12px; }
+  .empty { padding: 8px 16px; }
+  .empty, .failed, .more { grid-column: 1; }
 }
 @media (max-width: 520px) {
-  .account { grid-template-columns: minmax(0, 1fr); }
-  .heads { display: none; }
+  .limit { padding-inline: 16px; gap: 10px; }
   .panes { grid-template-columns: minmax(0, 1fr); min-height: 340px; align-content: start; }
   #tabs { display: flex; flex-wrap: wrap; }
   .topbar { gap: 10px; padding-inline: 16px; }
   .tools { gap: 0; }
   #views, #ranges { padding-left: 0; margin-left: 0; border-left: 0; }
   #updated { margin-left: 0; }
-  .limit h3, .past h3 { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .bar { transition: none; }

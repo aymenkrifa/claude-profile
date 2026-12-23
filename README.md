@@ -241,13 +241,13 @@ browser, where F fills the screen. The button beside *Refresh* does the same
 from the page, and Esc leaves it.
 
 Usage marks the account with the most room left, in one class or in all of
-them. The line across each bar marks how much of the window has passed. A limit
-about to run out says when, going by the last hour for the session and the last
+them. Each limit is a block that fills up; the tick on its lower edge marks how
+much of the window has passed. A limit about to run out says when, going by the last hour for the session and the last
 day for the week, or by the window's average until History reaches back that
 far; hover over any limit for details, including which products used the week.
 
 Limits beyond those two, such as a weekly one for a single model, and paid extra
-usage get a line under the bars of the accounts that have them. Colors follow
+usage get a line under the blocks of the accounts that have them. Colors follow
 Claude's own reading of each limit.
 
 History charts past readings over 24 hours, 7 or 30 days. Claude Code keeps
@@ -262,11 +262,27 @@ it waits while the tab is in the background, unless notifications are on. An
 account with a limit used up is left alone until one of its limits resets, unless
 extra usage is paying for more; *Refresh* still includes it.
 
-Settings has the auto-refresh interval, the sort order, which accounts to show
-(hidden ones are not refreshed), whether to show those without data, such as
+Settings has the theme, the style of the blocks, the auto-refresh interval, the
+sort order, which accounts to show (hidden ones are not refreshed), whether to show those without data, such as
 signed-out ones (off by default), and a notification when a limit passes 75, 80
 or 90%. They are kept in
 `~/.local/state/claude-profile/ui.json`, so every browser has the same ones.
+
+To add a style of block, add a file to `cmd/claude-profile/ui/blocks` and
+rebuild; Settings lists every file there. The first line is its name:
+
+```css
+/* Outline */
+.limit {
+  --track: 0%;  /* strength of the color behind the whole block */
+  --level: 25%; /* and of the part that is used */
+  --edge: 3px;  /* a bright line along the bottom, 0px for none */
+}
+.limit .meter { border: 1px solid var(--fill); }
+```
+
+Anything else in the block can be restyled the same way. `var(--fill)` is the
+limit's color, and `&.monitor .limit` is a block in the full-screen monitor.
 
 It listens on loopback only, refuses requests that arrive under any other host
 name, and will not start a refresh for another website. Any user logged in to

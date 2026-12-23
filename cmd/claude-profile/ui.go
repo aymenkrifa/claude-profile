@@ -297,10 +297,25 @@ func (s *uiServer) handler() http.Handler {
 	if err != nil {
 		panic(err) // the directory is compiled in
 	}
+	styles, blocksCSS, err := blockStyles(static)
+	if err != nil {
+		panic(err) // so are the styles, and a test reads them
+	}
+	index, err := uiPage(static, styles)
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(static))
 	mux.Handle("GET /{$}", http.RedirectHandler("/usage", http.StatusFound))
-	page := func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, static, "index.html") }
+	send := func(kind string, body []byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", kind+"; charset=utf-8")
+			w.Write(body)
+		}
+	}
+	page := send("text/html", index)
+	mux.HandleFunc("GET /blocks.css", send("text/css", blocksCSS))
 	mux.HandleFunc("GET /usage", page)
 	mux.HandleFunc("GET /usage/history", page)
 	mux.HandleFunc("GET /monitor", page)

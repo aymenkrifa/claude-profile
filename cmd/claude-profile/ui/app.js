@@ -6,7 +6,7 @@ const LIMITS = [
   { key: "session", name: "5-hour Session", length: 5 * HOUR },
   { key: "week", name: "Week", length: 7 * 24 * HOUR },
 ];
-const DEFAULTS = { auto: 5, sort: "room", alert: 0, theme: "auto", hidden: [], blank: false, class: "", days: 7 };
+const DEFAULTS = { auto: 5, sort: "room", alert: 0, theme: "auto", blocks: "fill", hidden: [], blank: false, class: "", days: 7 };
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
@@ -183,8 +183,6 @@ function draw() {
     if (box.children[i] !== row) box.insertBefore(row, box.children[i] ?? null);
     drawAccount(row, a, picked?.profile === a.profile ? picked.badge : "");
   });
-  $("card").hidden = !list.length;
-  $("heads").hidden = !list.some(hasData);
   drawNotice(list);
 }
 
@@ -230,14 +228,16 @@ function setText(node, text) {
 function drawAccount(row, a, badge) {
   const who = part(row, "who", () => {
     const n = el("div", "who");
-    n.append(el("h2"), el("span", "badge"), el("p"));
+    n.append(el("h2"), el("span", "badge"), el("span", "age"));
     return n;
   });
   setText(who.children[0], a.profile);
-  // The header says how fresh the page is; a row speaks up only when it lags.
   setText(who.children[1], badge);
   who.children[1].hidden = !badge;
-  setText(who.children[2], a.fetched_at && ageMs(a) > 20 * 60e3 ? `Updated ${ago(ageMs(a))}` : "");
+  // The header says how fresh the page is; an account speaks up only when it lags.
+  const lags = a.fetched_at && ageMs(a) > 20 * 60e3;
+  setText(who.children[2], lags ? `Updated ${ago(ageMs(a))}` : "");
+  who.children[2].hidden = !lags;
 
   const has = hasData(a);
   for (const limit of LIMITS) {
@@ -264,8 +264,8 @@ function drawAccount(row, a, badge) {
   }
 }
 
-// What only some accounts have, on a line of its own: limits beyond the two
-// columns, and paid usage.
+// What only some accounts have, on a line under the blocks: other limits, and
+// paid usage.
 function drawMore(row, a) {
   const items = view === "history" ? [] : (a.other_limits ?? []).map((l) => {
     const percent = l.used_percent, left = leftOf(l);
@@ -294,7 +294,7 @@ function drawMore(row, a) {
   if (box.dataset.state === state) return;
   box.dataset.state = state;
   box.replaceChildren(...items.map((i) => {
-    const n = el("div", `limit ${i.level}`);
+    const n = el("div", `mini ${i.level}`);
     n.append(el("span", "", i.name));
     if (i.percent !== null) {
       const meter = el("div", "meter"), bar = el("div", "bar");
@@ -318,14 +318,16 @@ function money(amount, currency) {
 
 function makeLimit(limit) {
   const n = el("div", "limit");
-  const top = el("div", "limit-top");
-  top.append(el("h3", "", limit.name), el("span", "state"), el("span", "value"));
+  const about = el("div", "about");
+  const line = el("div", "line");
+  line.append(el("h3", "", limit.name), el("span", "resets"));
+  about.append(el("div", "state"), line);
   const meter = el("div", "meter");
   meter.setAttribute("role", "meter");
   meter.setAttribute("aria-valuemin", "0");
   meter.setAttribute("aria-valuemax", "100");
   meter.append(el("div", "bar"), el("div", "pace"));
-  n.append(top, meter, el("div", "resets"));
+  n.append(meter, el("div", "value"), about);
   return n;
 }
 
@@ -409,7 +411,7 @@ function svg(tag, attributes) {
 
 function makePast(limit) {
   const n = el("div", "past");
-  const top = el("div", "limit-top");
+  const top = el("div", "past-top");
   top.append(el("h3", "", limit.name), el("span", "resets"));
   const plot = svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none", role: "img", tabindex: "0" });
   const frame = el("div", "plot");
@@ -700,6 +702,11 @@ function applyTheme() {
   if (settings.theme === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = settings.theme;
   $("theme-choice").value = settings.theme;
+  // The styles are the files in ui/blocks; a saved one may be gone since.
+  const styles = [...$("blocks").options].map((o) => o.value);
+  const blocks = styles.includes(settings.blocks) ? settings.blocks : DEFAULTS.blocks;
+  document.documentElement.dataset.blocks = blocks;
+  $("blocks").value = blocks;
 }
 
 function drawVisible() {
@@ -731,6 +738,7 @@ function bind(id, onChange, parse = String) {
 applyTheme();
 bind("auto", tick, Number);
 bind("sort", draw);
+bind("blocks", applyTheme);
 $("blank").checked = settings.blank;
 $("blank").addEventListener("change", (e) => { settings.blank = e.target.checked; saveSettings(); draw(); });
 $("theme").addEventListener("click", switchTheme);

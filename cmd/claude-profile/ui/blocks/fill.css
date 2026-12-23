@@ -1,0 +1,5 @@
+/* Filled */
+.limit {
+  --track: 10%; /* strength of the color behind the whole block */
+  --level: 40%; /* and of the part that is used */
+}
