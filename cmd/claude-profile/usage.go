@@ -62,11 +62,7 @@ func cmdUsage(l paths.Layout, args []string) error {
 		if err != nil {
 			return fmt.Errorf("claude not found on PATH")
 		}
-		var wg sync.WaitGroup
-		for i := range profiles {
-			wg.Go(func() { errs[i] = refreshUsage(bin, &profiles[i]) })
-		}
-		wg.Wait()
+		errs = refreshAll(bin, profiles)
 	}
 
 	now := time.Now()
@@ -141,6 +137,13 @@ type windowJSON struct {
 }
 
 func writeUsageJSON(w io.Writer, profiles []profile.Profile, errs []error, now time.Time) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(usageRows(profiles, errs, now))
+}
+
+func usageRows(profiles []profile.Profile, errs []error, now time.Time) []usageJSON {
 	out := make([]usageJSON, 0, len(profiles)) // [] rather than null when empty
 	for i := range profiles {
 		p := &profiles[i]
@@ -157,10 +160,7 @@ func writeUsageJSON(w io.Writer, profiles []profile.Profile, errs []error, now t
 		}
 		out = append(out, row)
 	}
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return out
 }
 
 func toWindowJSON(w *profile.Window, now time.Time) *windowJSON {
@@ -177,6 +177,17 @@ func toWindowJSON(w *profile.Window, now time.Time) *windowJSON {
 	}
 	in := int64(w.ResetsAt.Sub(now).Seconds())
 	return &windowJSON{UsedPercent: &pct, ResetsAt: &at, ResetsIn: &in}
+}
+
+// refreshAll refreshes every profile at once; errs[i] belongs to profiles[i].
+func refreshAll(bin string, profiles []profile.Profile) []error {
+	errs := make([]error, len(profiles))
+	var wg sync.WaitGroup
+	for i := range profiles {
+		wg.Go(func() { errs[i] = refreshUsage(bin, &profiles[i]) })
+	}
+	wg.Wait()
+	return errs
 }
 
 // refreshUsage has Claude Code fetch one account's limits, which it then

@@ -142,6 +142,7 @@ accounts and asks.
 |---|---|
 | `ls [-q]` | accounts, their class, who each is signed in as, and which browser each opens URLs with |
 | `usage [name...] [--refresh] [--json]` | how much of each account's session and weekly limits is used — see [usage](#usage) |
+| `ui [--port N] [--no-open]` | open the dashboard in your browser — see [ui](#ui) |
 | `add <name> [--class work\|personal] [--label ...] [--from <profile>] [--no-desktop] [--login]` | create, or adopt an existing directory |
 | `set <name> [--class ...] [--label ...] [--desktop=false]` | change metadata; regenerates the Desktop entry |
 | `rename <old> <new> [--dry-run] [--rewrite-history] [--force]` | rename everywhere |
@@ -210,6 +211,35 @@ claude-profile usage --refresh --json |
 
 The cache is internal to Claude Code: if an update changes its format, accounts
 show `never` until this is adapted.
+
+## ui
+
+```sh
+claude-profile ui             # http://127.0.0.1:4747, until Ctrl-C
+```
+
+A dashboard for these accounts. The Usage page is the one built so far;
+Accounts, Peers and Health are listed as coming.
+
+Usage names the account with the most room left, in one class or in all of
+them. The line across each bar marks how
+much of the window has passed. A limit about to run out says when, assuming the
+rest of the window goes like the part so far; hover over any limit for details.
+
+The page rereads Claude Code's cache every few seconds, which starts nothing.
+*Refresh now* does what `usage --refresh` does. Auto-refresh does it when the
+numbers are older than 1, 5 (the default) or 15 minutes, or a limit has reset;
+it waits while the tab is in the background, unless notifications are on.
+
+Settings has the auto-refresh interval, the sort order, the theme, which
+accounts to show (hidden ones are not refreshed) and a notification when a
+limit passes 75, 80 or 90%. The browser keeps them per address, so another
+`--port` starts from the defaults.
+
+It listens on loopback only, refuses requests that arrive under any other host
+name, and will not start a refresh for another website. Any user logged in to
+this machine can open it while it runs; it shows account names and usage,
+never emails or credentials.
 
 ## login
 
@@ -387,6 +417,7 @@ record rather than a fault.
 
 ```
 cmd/claude-profile/     CLI: one file per command
+cmd/claude-profile/ui/  the dashboard's page, embedded in the binary
 internal/profile/       discovery, the profile.env marker, cached usage
 internal/paths/         where every artefact of a profile lives, per platform
 internal/rewrite/       the rename engine: classify, plan, apply

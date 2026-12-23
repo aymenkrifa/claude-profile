@@ -24,6 +24,8 @@ const usageHead = `claude-profile -- manage the Claude Code accounts on this mac
   usage [name...] [--refresh] how much of each account's limits is used, as
                               Claude Code last saw it; --refresh asks now,
                               --json prints it for scripts and agents
+  ui [--port N] [--no-open]   open the dashboard in your browser, served from
+                              this machine until you press Ctrl-C
   add <name> [flags]          create (or adopt) an account
   set <name> [flags]          change an account's class or label
   rename <old> <new> [flags]  rename everywhere: config dir, Desktop instance,
@@ -76,6 +78,8 @@ func main() {
 		err = cmdLs(l, args)
 	case "usage":
 		err = cmdUsage(l, args)
+	case "ui":
+		err = cmdUI(l, args)
 	case "add", "new":
 		err = cmdAdd(l, args)
 	case "set", "modify", "edit":
