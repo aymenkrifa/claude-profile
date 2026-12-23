@@ -141,6 +141,7 @@ accounts and asks.
 | | |
 |---|---|
 | `ls [-q]` | accounts, their class, who each is signed in as, and which browser each opens URLs with |
+| `usage [name...] [--refresh] [--json]` | how much of each account's session and weekly limits is used — see [usage](#usage) |
 | `add <name> [--class work\|personal] [--label ...] [--from <profile>] [--no-desktop] [--login]` | create, or adopt an existing directory |
 | `set <name> [--class ...] [--label ...] [--desktop=false]` | change metadata; regenerates the Desktop entry |
 | `rename <old> <new> [--dry-run] [--rewrite-history] [--force]` | rename everywhere |
@@ -156,6 +157,59 @@ accounts and asks.
 | `update [--check] [--version vX.Y.Z] [--force]` | install the latest release over this one, through the same installer |
 
 Flags may be typed before or after the positional arguments.
+
+## usage
+
+```
+$ claude-profile usage
+PROFILE   SESSION (5H)            WEEK                    AS OF
+personal  86% (resets Wed 16:40)  16% (resets Tue 21:00)  3m ago
+work      ? (reset Wed 11:00)     28% (resets Tue 19:00)  7h ago
+```
+
+Reads the numbers Claude Code last cached in each account's `.claude.json`, so
+it is instant and starts nothing. AS OF is when Claude Code fetched them; an
+account you have not used for a while can be out of date, and `?` marks a
+window that has started over since.
+
+`--refresh` fetches current numbers first, by running `claude -p /usage` for
+every account at once. That takes a few seconds and makes no model call. Claude
+Code keeps numbers less than about a minute old, so AS OF can still say `1m ago`
+right after. It exits non-zero if any account could not be refreshed, usually
+because it is signed out.
+
+`--json` prints the same as an array, one object per account, for scripts and
+agents:
+
+```json
+{
+  "profile": "work",
+  "class": "work",
+  "status": "ok",
+  "fetched_at": "2026-12-23T15:12:04Z",
+  "age_seconds": 12,
+  "session": { "used_percent": 6, "resets_at": "2026-12-23T19:00:00Z", "resets_in_seconds": 13676 },
+  "week": { "used_percent": 1, "resets_at": "2026-12-25T05:00:00Z", "resets_in_seconds": 136076 }
+}
+```
+
+`status` is `ok`, `no_data` (nothing cached) or `refresh_failed`, which adds an
+`error` and keeps any older numbers. Anything unknown is `null`, never `0`,
+including `used_percent` once a window has reset. `ok` does not mean recent:
+without `--refresh`, check `age_seconds`.
+
+An account that fails to refresh makes the command exit non-zero, but the array
+is still printed in full, so go by each `status`. Messages go to stderr; parse
+stdout alone. The work account with the most session room left:
+
+```sh
+claude-profile usage --refresh --json |
+  jq -r '[.[] | select(.class == "work" and .session.used_percent != null)]
+         | min_by(.session.used_percent).profile'
+```
+
+The cache is internal to Claude Code: if an update changes its format, accounts
+show `never` until this is adapted.
 
 ## login
 
@@ -333,7 +387,7 @@ record rather than a fault.
 
 ```
 cmd/claude-profile/     CLI: one file per command
-internal/profile/       discovery and the profile.env marker
+internal/profile/       discovery, the profile.env marker, cached usage
 internal/paths/         where every artefact of a profile lives, per platform
 internal/rewrite/       the rename engine: classify, plan, apply
 internal/desktop/       launcher shim, .desktop entry and .app bundle

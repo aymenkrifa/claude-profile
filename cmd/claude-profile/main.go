@@ -21,6 +21,9 @@ const usageHead = `claude-profile -- manage the Claude Code accounts on this mac
 
   ls                          accounts, their class, who each is signed in as
                               and which browser it opens URLs with
+  usage [name...] [--refresh] how much of each account's limits is used, as
+                              Claude Code last saw it; --refresh asks now,
+                              --json prints it for scripts and agents
   add <name> [flags]          create (or adopt) an account
   set <name> [flags]          change an account's class or label
   rename <old> <new> [flags]  rename everywhere: config dir, Desktop instance,
@@ -71,6 +74,8 @@ func main() {
 	switch os.Args[1] {
 	case "ls", "list":
 		err = cmdLs(l, args)
+	case "usage":
+		err = cmdUsage(l, args)
 	case "add", "new":
 		err = cmdAdd(l, args)
 	case "set", "modify", "edit":
