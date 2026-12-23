@@ -339,12 +339,8 @@ function drawLimit(n, a, limit) {
   const length = data?.started_at ? new Date(data.resets_at) - new Date(data.started_at) : limit.length;
   n.className = `limit ${level}`;
 
-  // One remark at most: the forecast if it is close, else the level.
   const out = runsOutIn(exact(data), left, length, paces[a.profile]?.[limit.key]);
   const soon = out !== null && out < length / 5;
-  const state = n.querySelector(".state");
-  state.hidden = !soon && level !== "warning" && level !== "critical";
-  setText(state, full(data) ? (paying(a) ? "On extra usage" : "Used up") : soon ? `Out in ~${duration(out)}` : level === "critical" ? "Nearly out" : "Low");
   const value = percent === null ? "–" : `${Math.round(percent)}`;
   if (n.dataset.value !== value) {
     n.dataset.value = value;
@@ -354,7 +350,19 @@ function drawLimit(n, a, limit) {
   let resets = "";
   if (percent === null) resets = data?.resets_at ? "Has reset" : "Not reported";
   else if (left !== null) resets = `Resets in ${duration(left)}`;
-  setText(n.querySelector(".resets"), resets);
+
+  // The large text is only for what the color and the number do not say: when
+  // a used-up limit comes back, or when one is about to run out.
+  let large = soon ? `Out in ~${duration(out)}` : "";
+  let small = resets;
+  const back = percent !== null && full(data) && left !== null;
+  if (back) [large, small] = [resets, paying(a) ? "On extra usage" : ""];
+  else if (percent !== null && full(data)) large = paying(a) ? "On extra usage" : "Used up";
+  const state = n.querySelector(".state");
+  setText(state, large);
+  state.hidden = !large;
+  state.classList.toggle("back", back);
+  setText(n.querySelector(".resets"), small);
 
   const meter = n.querySelector(".meter");
   meter.setAttribute("aria-label", `${a.profile} ${limit.name.toLowerCase()} limit used`);

@@ -240,11 +240,12 @@ a browser profile of its own; without one of those it opens in the default
 browser, where F fills the screen. The button beside *Refresh* does the same
 from the page, and Esc leaves it.
 
-Usage marks the account with the most room left, in one class or in all of
-them. Each limit is a block that fills up; the tick on its lower edge marks how
-much of the window has passed. A limit about to run out says when, going by the last hour for the session and the last
-day for the week, or by the window's average until History reaches back that
-far; hover over any limit for details, including which products used the week.
+Usage marks the account with the most room left, in one class or in all of them.
+Each limit is a block that fills up; the tick on its lower edge marks how much
+of the window has passed. A used-up limit shows when it resets. One about to run
+out says when, going by the last hour for the session and the last day for the
+week, or by the window's average until History reaches back that far; hover over
+any limit for details, including which products used the week.
 
 Limits beyond those two, such as a weekly one for a single model, and paid extra
 usage get a line under the blocks of the accounts that have them. Colors follow
