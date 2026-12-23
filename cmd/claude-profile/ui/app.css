@@ -124,7 +124,6 @@ button:disabled { cursor: progress; opacity: .65; }
 .about { margin-left: auto; text-align: right; font-size: max(13px, min(12.5cqh, 2.7cqw)); font-variant-numeric: tabular-nums; }
 /* The one thing to know now, if there is one; otherwise only the line. */
 .state { font-size: max(17px, min(21cqh, 4.4cqw)); font-weight: 650; line-height: 1.2; }
-.state.back { color: inherit; }
 .line > * { display: inline-block; white-space: nowrap; }
 .line:has(.resets:not(:empty)) h3::after { content: "\a0·\a0"; font-weight: 400; }
 .resets { color: color-mix(in srgb, var(--ink) 78%, transparent); }

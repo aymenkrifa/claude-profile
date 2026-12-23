@@ -361,7 +361,6 @@ function drawLimit(n, a, limit) {
   const state = n.querySelector(".state");
   setText(state, large);
   state.hidden = !large;
-  state.classList.toggle("back", back);
   setText(n.querySelector(".resets"), small);
 
   const meter = n.querySelector(".meter");
